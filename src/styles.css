@@ -608,9 +608,13 @@ a.btn {
 .home {
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow-x: clip;
 }
 
 .chips {
@@ -1068,18 +1072,18 @@ a.btn {
 .home-cats {
   display: flex;
   gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-}
-
-.home-slides::-webkit-scrollbar,
-.home-cats::-webkit-scrollbar {
-  display: none;
 }
 
 .home-slide,
 .home-cat,
 .home-hints button {
+  min-width: 0;
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1090,27 +1094,48 @@ a.btn {
   scroll-snap-align: start;
 }
 
-.home-slides {
-  scroll-snap-type: x mandatory;
-}
-
 .home-slide img,
-.home-hints img {
+.home-hints img,
+.home-cat img {
   display: block;
   width: 100%;
-  height: auto;
-  border-radius: 22px;
+  height: 100%;
+  max-width: 100%;
+  object-fit: cover;
+  object-position: center;
 }
 
 .home-cat {
   flex: 0 0 104px;
+  width: 104px;
+  height: 104px;
+  border-radius: 18px;
+  overflow: hidden;
 }
 
-.home-cat img {
-  display: block;
-  width: 104px;
-  height: auto;
+.home-hints {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.home-hints button {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
   border-radius: 18px;
+}
+
+.home-slides {
+  scroll-snap-type: x mandatory;
+}
+
+.home-slides::-webkit-scrollbar,
+.home-cats::-webkit-scrollbar {
+  display: none;
 }
 
 .home-cat-head {
@@ -1122,34 +1147,6 @@ a.btn {
 .home-cat-head h2 {
   margin: 0;
   font-size: 20px;
-}
-
-.home-hints {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  min-width: 0;
-}
-
-.home-hints button {
-  min-width: 0;
-  overflow: hidden;
-  border-radius: 18px;
-}
-
-.home-hints img,
-.home-cat img,
-.home-slide img {
-  display: block;
-  width: 100%;
-  height: auto;
-  object-fit: contain;
-  object-position: center;
-}
-
-.home-cat {
-  flex: 0 0 104px;
-  width: 104px;
 }
 
 .cart-list {
