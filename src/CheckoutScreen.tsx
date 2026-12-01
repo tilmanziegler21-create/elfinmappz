@@ -285,6 +285,13 @@ export function CheckoutScreen({
               <option value="">{courier ? t("checkout.time") : t("checkout.timeFirst")}</option>
               {slots.map((slot) => <option key={slot} value={slot}>{slot}</option>)}
             </select>
+            {slots.length > 0 ? (
+              <div className="time-picks" role="listbox" aria-label={t("checkout.time")}>
+                {slots.map((slot) => (
+                  <button key={slot} type="button" className={time === slot ? "is-on" : ""} onClick={() => setTime(slot)}>{slot}</button>
+                ))}
+              </div>
+            ) : null}
           </label>
         </div>
       </div>

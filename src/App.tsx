@@ -590,7 +590,6 @@ export function App() {
                   liquids={catalogMode === "live" ? liveProducts.filter((item) => item.category.trim().toLowerCase() === "liquids" || item.category.trim().toLowerCase() === "liquids1") : []}
                   live={catalogMode === "live"}
                   onClub={(view) => showScreen("profile", view)}
-                  club={club}
                 />
               </section>
             ) : null}
@@ -780,7 +779,6 @@ function Home({
   liquids,
   live,
   onClub,
-  club,
 }: {
   onOpen: (screen: Screen) => void;
   onProduct: (id: string, qty?: number) => void;
@@ -788,12 +786,10 @@ function Home({
   liquids: Product[];
   live: boolean;
   onClub: (view: ClubView) => void;
-  club: ClubData | null;
 }) {
   const reduce = useReducedMotion();
   const { t, lang, setLang } = useI18n();
   const { theme, setTheme } = useTheme();
-  const [terms, setTerms] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
   const [focus, setFocus] = useState<"home" | "hits">("home");
   const tools = useRef<HTMLDivElement>(null);
@@ -820,7 +816,6 @@ function Home({
       .filter((step) => !step.talk && step.qty >= 2 && step.save > 0 && item.variants.some((variant) => variant.stock >= step.qty))
       .map((step) => ({ id: `${item.id}-${step.qty}`, item, step }));
   });
-  const stage = typeof document !== "undefined" ? document.querySelector(".stage") : null;
   return (
     <motion.div
       className="home"
@@ -908,7 +903,7 @@ function Home({
           </div>
           <div className="home-hints">
             <button type="button" onClick={() => openHomeSection("Наборы", onOpen)}><img src="/assets/home/hints/sets.jpg" alt={t("home.hintSets")} /></button>
-            <button type="button" onClick={() => setTerms(true)}><img src="/assets/home/hints/discount.jpg" alt={t("home.hintDiscount")} /></button>
+            <button type="button" onClick={() => onClub("perks")}><img src="/assets/home/hints/discount.jpg" alt={t("home.hintDiscount")} /></button>
             <button type="button" onClick={() => onClub("club")}><img src="/assets/home/hints/bonus.jpg" alt={t("home.bonusTitle")} /></button>
             <button type="button" onClick={() => onClub("invite")}><img src="/assets/home/hints/invite.jpg" alt={t("home.inviteTitle")} /></button>
           </div>
@@ -958,27 +953,6 @@ function Home({
         </div>
       </motion.div>
       ) : null}
-      {terms && stage
-        ? createPortal(
-            <div className="terms-layer">
-              <button type="button" className="terms-scrim" aria-label={t("terms.dismiss")} onClick={() => setTerms(false)} />
-              <div className="terms-card" role="dialog" aria-labelledby="home-terms-title">
-                <h2 id="home-terms-title">{t("terms.title")}</h2>
-                <p>{t("terms.body")}</p>
-                {club ? (
-                  <>
-                    <p>{t("terms.client", { level: club.level, points: club.points, spent: club.spent })}</p>
-                    <p>{t("terms.cashback", { percent: club.cashbackPercent })}</p>
-                    <p>{t("terms.referral", { every: club.referralEvery, bonus: club.referralBonus })}</p>
-                    <p>{t("terms.code", { code: club.code })}</p>
-                  </>
-                ) : null}
-                <button type="button" className="terms-close" onClick={() => setTerms(false)}>{t("terms.close")}</button>
-              </div>
-            </div>,
-            stage,
-          )
-        : null}
     </motion.div>
   );
 }

@@ -4,7 +4,7 @@ import { EmptyState } from "./EmptyState";
 import { preloadImages } from "./ImagePreloader";
 import { productTap } from "./productMotion";
 import { lineTitle } from "./catalogLine";
-import { brandFilters, brandGroup, isPodCategory, shopSection } from "./categoryRules";
+import { brandGroup, isPodCategory, shopSection } from "./categoryRules";
 import { euro, products, stockLine, unitsFor, type Product } from "./products";
 import { cardItem, cardList, tapSpring } from "./motion";
 import { readSaved, SAVED_EVENT, writeSaved } from "./saved";
@@ -76,6 +76,15 @@ export function Catalog({
     () => (mode === "demo" ? products.filter((item) => shopSection(item.category)) : items),
     [mode, items],
   );
+  const brandChoices = useMemo(() => {
+    const names = new Set<string>();
+    for (const item of source) {
+      if (shopSection(item.category) !== "Жидкости") continue;
+      const name = brandGroup(item.brand || "");
+      if (name) names.add(name);
+    }
+    return ["Все бренды", ...[...names].sort((a, b) => a.localeCompare(b, "ru"))];
+  }, [source]);
 
   useEffect(() => {
     sessionStorage.setItem(FILTER_KEY, JSON.stringify({ query, section, brand, savedOnly, inStock }));
@@ -194,7 +203,7 @@ export function Catalog({
         </div>
         {section === "Жидкости" ? (
           <div className="cat-chips" role="tablist" aria-label={t("catalog.brandsLabel")}>
-            {["Все бренды", ...brandFilters].map((item) => (
+            {brandChoices.map((item) => (
               <button
                 key={item}
                 type="button"

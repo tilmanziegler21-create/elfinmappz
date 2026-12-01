@@ -53,18 +53,27 @@ export function enqueueNotice({ recipient, text, orderId, kind }) {
 }
 
 export async function trySendNotice(notice, send) {
-  if (!notice || notice.status === "sent" || notice.sent) return notice;
+  if (!notice || notice.status === "sent" || notice.sent || notice.sending) return notice;
+  if (notice.telegram_message_id) {
+    notice.status = "sent";
+    notice.sent = true;
+    persist();
+    return notice;
+  }
   if (notice.attempts >= 5) return notice;
+  notice.sending = true;
   const token = String(process.env.TELEGRAM_BOT_TOKEN || "");
   if (!token) {
     notice.last_error = "NO_TOKEN";
     notice.sent = false;
+    notice.sending = false;
     persist();
     return notice;
   }
   if (!notice.recipient) {
     notice.last_error = "NO_RECIPIENT";
     notice.sent = false;
+    notice.sending = false;
     persist();
     return notice;
   }
@@ -72,6 +81,7 @@ export async function trySendNotice(notice, send) {
     notice.last_error = "TEST_RECIPIENT_BLOCKED";
     notice.status = "blocked";
     notice.sent = false;
+    notice.sending = false;
     persist();
     return notice;
   }
@@ -97,6 +107,7 @@ export async function trySendNotice(notice, send) {
     notice.sent = false;
     notice.last_error = error?.name === "TimeoutError" || error?.name === "AbortError" ? "TIMEOUT" : "TELEGRAM_ERROR";
   }
+  notice.sending = false;
   persist();
   return notice;
 }

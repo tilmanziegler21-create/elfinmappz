@@ -1,3 +1,5 @@
+import { catalogIdentity } from "./catalogLine";
+
 export function priceCategory(category: string) {
   const value = category.trim().toLowerCase();
   if (value === "liquids" || value === "liquids1") return value;
@@ -35,7 +37,9 @@ export function brandGroup(brand: string) {
   if (value === "HQD" || value === "ELFLIQ" || value === "VOZOL" || value === "PUFFY" || value === "VOEX") return value;
   if (value.startsWith("PUFFY ") || value.startsWith("PUFFY-")) return "PUFFY";
   if (value.startsWith("VOEX ") || value.startsWith("VOEX-")) return "VOEX";
-  return value === "CHASER" || value.startsWith("CHASER ") || value.startsWith("CHASER-") ? "CHASER" : "";
+  const identity = catalogIdentity(brand);
+  if (identity.brand === "CHASER") return identity.title;
+  return "";
 }
 
 export const brandFilters = ["HQD", "ELFLIQ", "VOZOL", "CHASER", "PUFFY", "VOEX"] as const;

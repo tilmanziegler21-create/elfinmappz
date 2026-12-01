@@ -1128,6 +1128,34 @@ a.btn {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+  min-width: 0;
+}
+
+.home-hints button {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 18px;
+}
+
+.home-hints img,
+.home-cat img,
+.home-slide img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  object-position: center;
+}
+
+.home-cat {
+  flex: 0 0 104px;
+  width: 104px;
+}
+
+.cart-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 
 .home-promos {
@@ -2179,12 +2207,35 @@ a.btn {
   gap: 8px;
 }
 
+.time-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.time-picks button {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--royal);
+  font-weight: 700;
+}
+
+.time-picks button.is-on {
+  border-color: var(--blue);
+  background: rgba(22, 139, 255, 0.12);
+  color: var(--blue);
+}
+
 .order-dock {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding-top: 8px;
+  background: var(--snow);
 }
 
 .order-block {
@@ -4460,7 +4511,7 @@ a.btn {
 }
 
 .cart-list {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   display: flex;
@@ -4634,7 +4685,9 @@ a.btn {
 }
 
 .cart-bar {
-  position: static;
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -4839,15 +4892,16 @@ a.btn {
 }
 
 .checkout-page {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow: hidden;
 }
 
 .checkout-scroll {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   display: flex;
