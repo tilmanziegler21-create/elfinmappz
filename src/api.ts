@@ -70,6 +70,12 @@ function apiUrl(path: string) {
   return `${base}${path}`;
 }
 
+export class ApiError extends Error {
+  constructor(message: string, public readonly data: Record<string, unknown>) {
+    super(message);
+  }
+}
+
 export async function api<T>(path: string, options: { method?: string; body?: unknown; token?: string; headers?: Record<string, string> } = {}) {
   let response: Response;
   try {
@@ -86,7 +92,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     throw new Error("Сервер не ответил.");
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : "Ошибка запроса");
+  if (!response.ok) throw new ApiError(typeof data?.error === "string" ? data.error : "Ошибка запроса", data || {});
   return data as T;
 }
 

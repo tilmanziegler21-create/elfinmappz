@@ -18,14 +18,18 @@ export function VariantBottomSheet({
   variants: Variant[];
   selectedId: string | null;
   hideCommerce?: boolean;
-  kind?: "объём" | "вкус";
+  kind?: "объём" | "вкус" | "вариант";
   onSelect: (variant: Variant) => void;
   onClose: () => void;
 }) {
   const reduce = useReducedMotion();
   const { t, lang } = useI18n();
   const money = moneyLocale(lang);
-  const flavor = kind === "вкус";
+  const [label, searchLabel, emptyLabel] = kind === "вкус"
+    ? ["sheet.flavor", "sheet.searchFlavor", "sheet.noFlavor"]
+    : kind === "вариант"
+      ? ["product.variant", "sheet.searchVariant", "sheet.noVariant"]
+      : ["sheet.volume", "sheet.searchVolume", "sheet.noVolume"];
   const [query, setQuery] = useState("");
   const panelRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -74,7 +78,7 @@ export function VariantBottomSheet({
             ref={panelRef}
             role="dialog"
             aria-modal="true"
-            aria-label={flavor ? t("sheet.flavor") : t("sheet.volume")}
+            aria-label={t(label)}
             className="sheet"
             onClick={(event) => event.stopPropagation()}
             initial={reduce ? false : { y: "110%" }}
@@ -89,13 +93,13 @@ export function VariantBottomSheet({
                 ref={searchRef}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder={flavor ? t("sheet.flavor") : t("sheet.volume")}
-                aria-label={flavor ? t("sheet.searchFlavor") : t("sheet.searchVolume")}
+                placeholder={t(label)}
+                aria-label={t(searchLabel)}
                 enterKeyHint="search"
               />
             </label>
-            <div className="sheet-list" role="listbox" aria-label={flavor ? t("sheet.flavor") : t("sheet.volume")}>
-              {visible.length === 0 ? <p className="sheet-empty">{flavor ? t("sheet.noFlavor") : t("sheet.noVolume")}</p> : null}
+            <div className="sheet-list" role="listbox" aria-label={t(label)}>
+              {visible.length === 0 ? <p className="sheet-empty">{t(emptyLabel)}</p> : null}
               {visible.map((item) => {
                 const closed = item.availability === "out" || item.stock <= 0;
                 const selected = item.id === selectedId;

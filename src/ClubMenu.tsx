@@ -12,9 +12,11 @@ export type ClubData = {
   toNext: number;
   next: string;
   referredBy: string;
+  canRefer?: boolean;
   cashbackPercent: number;
   referralEvery: number;
   referralBonus: number;
+  referralEarned?: number;
   invites: { no: string; name: string; confirmed: boolean }[];
   ledger: { id: string; at: string; points: number }[];
 };
@@ -24,13 +26,6 @@ const levels = [
   { id: "GOLD", mark: "✦", from: "40 €" },
   { id: "PLATINUM", mark: "◇", from: "90 €" },
   { id: "LEGEND", mark: "♛", from: "150 €" },
-] as const;
-
-const gifts = [
-  { id: "1", title: "1 × VOEX", points: 70, image: "/assets/products/liquids/voex-pepper-mint.png" },
-  { id: "2", title: "2 × VOEX", points: 135, image: "/assets/products/liquids/voex-pepper-mint.png" },
-  { id: "3", title: "3 × VOEX", points: 200, image: "/assets/products/liquids/voex-pepper-mint.png" },
-  { id: "xros", title: "XROS 6 Mini", points: 350, image: "/assets/products/pods/xros-6-mini.png" },
 ] as const;
 
 export function ClubMenu({
@@ -51,17 +46,18 @@ export function ClubMenu({
   const [hold, setHold] = useState("");
   const [code, setCode] = useState("");
   const back = view === "history" ? () => onView("invite") : onBack;
-  const points = club?.points ?? 0;
   const confirmed = club?.invites.filter((item) => item.confirmed).length ?? 0;
 
   async function copyCode() {
     if (!club) return;
     try {
       await navigator.clipboard.writeText(club.code);
+      setCopied(true);
+      setHold("");
     } catch {
-      /* the code stays on screen */
+      setCopied(false);
+      setHold(t("invite.copyFailed"));
     }
-    setCopied(true);
   }
 
   async function attach() {
@@ -90,7 +86,7 @@ export function ClubMenu({
     <div className="club">
       <div className="club-head">
         <button type="button" className="club-back" onClick={back}>{t("club.back")}</button>
-        <strong>{view === "gifts" ? t("profile.gifts") : view === "history" ? t("invite.history") : t("club.brand")}</strong>
+        <strong>{view === "gifts" ? t("gifts.history") : view === "history" ? t("invite.history") : t("club.brand")}</strong>
       </div>
 
       {view === "club" || view === "perks" ? (
@@ -112,25 +108,9 @@ export function ClubMenu({
             </section>
           ) : null}
           {view === "club" ? (
-            <section className="club-reward">
-              <div>
-                <strong>{t("club.reward")} {club.level}</strong>
-                <span>{t("club.rewardText")}</span>
-              </div>
-              <button type="button" onClick={() => setHold(t("club.hold"))}>{t("club.claim")}</button>
-            </section>
-          ) : null}
-          {view === "club" ? (
-            <div className="club-section">
-              <h2>{t("club.prizes")}</h2>
-              <button type="button" onClick={() => onView("gifts")}>{t("club.allPrizes")}</button>
-            </div>
-          ) : null}
-          {view === "club" ? (
-            <button type="button" className="club-prize" onClick={() => onView("gifts")}>
-              <img src="/assets/products/liquids/voex-pepper-mint.png" alt="" />
-              <span><strong>1 VOEX</strong><em>70 {t("club.points")}</em></span>
-              <b>{t("club.open")}</b>
+            <button type="button" className="club-row" onClick={() => onView("gifts")}>
+              <span>{t("gifts.history")}</span>
+              <b>›</b>
             </button>
           ) : null}
           <div className="club-section">
@@ -146,29 +126,19 @@ export function ClubMenu({
               </div>
             ))}
           </div>
-          <p className="club-rule">{t("club.discount", { percent: club.percent })}</p>
         </>
       ) : null}
 
       {view === "gifts" ? (
         <>
           <section className="club-balance">
-            <span>{t("gifts.demo")}</span>
+            <span>{t("club.balance")}</span>
             <strong>{club.points} {t("club.points")}</strong>
           </section>
-          <h2>{t("gifts.exchange")}</h2>
-          <p className="club-lead">{t("gifts.lead")}</p>
-          {gifts.map((gift) => (
-            <article key={gift.id} className="club-gift">
-              <img src={gift.image} alt="" />
-              <span><strong>{gift.title}</strong><em>{gift.points} {t("club.points")}</em></span>
-              <button type="button" disabled={points < gift.points} onClick={() => setHold(t("club.hold"))}>{t("gifts.pick")}</button>
-            </article>
-          ))}
           <h2 className="club-kicker">{t("gifts.history")}</h2>
           {club.ledger.length === 0 ? <p className="club-lead">{t("gifts.none")}</p> : club.ledger.map((row) => (
             <div key={`${row.id}-${row.at}`} className="club-ledger">
-              <span><strong>{t("gifts.credit")}</strong><em>#{row.id} · {row.at}</em></span>
+              <span><strong>#{row.id}</strong><em>{row.at}</em></span>
               <b>{row.points > 0 ? `+${row.points}` : row.points}</b>
             </div>
           ))}
@@ -183,9 +153,8 @@ export function ClubMenu({
             <span><b>{club.referralBonus}</b><em>{t("invite.youBonus")}</em></span>
             <span><b>{club.referralEvery}</b><em>{t("invite.every")}</em></span>
           </div>
-          <p className="club-lead">{t("invite.points")}</p>
           <button type="button" className="club-row" onClick={() => onView("gifts")}>
-            <span>{t("invite.toBonus")}</span>
+            <span>{t("gifts.history")}</span>
             <b>›</b>
           </button>
           <section className="club-code">
@@ -193,13 +162,13 @@ export function ClubMenu({
             <strong>{club.code}</strong>
             <button type="button" onClick={copyCode}>{copied ? t("invite.copied") : t("invite.copy")}</button>
           </section>
-          {club.referredBy ? <p className="club-lead">{t("invite.bound", { code: club.referredBy })}</p> : (
+          {club.referredBy ? <p className="club-lead">{t("invite.bound", { code: club.referredBy })}</p> : club.canRefer !== false ? (
             <section className="club-code">
               <span>{t("club.refer")}</span>
               <input value={code} onChange={(event) => setCode(event.target.value)} aria-label={t("club.refer")} />
               <button type="button" onClick={attach} disabled={!code.trim()}>{t("club.attach")}</button>
             </section>
-          )}
+          ) : null}
           <div className="club-stats">
             <span><b>{club.invites.length}</b><em>{t("invite.invited")}</em></span>
             <span><b>{confirmed}</b><em>{t("invite.confirmed")}</em></span>
@@ -216,7 +185,7 @@ export function ClubMenu({
           <div className="club-stats">
             <span><b>{club.invites.length}</b><em>{t("invite.invited")}</em></span>
             <span><b>{confirmed}</b><em>{t("invite.confirmed")}</em></span>
-            <span><b>{club.points}</b><em>{t("invite.accrued")}</em></span>
+            <span><b>{club.referralEarned ?? 0}</b><em>{t("invite.accrued")}</em></span>
           </div>
           {club.invites.length === 0 ? <p className="club-lead">{t("invite.none")}</p> : club.invites.map((item) => (
             <article key={item.no} className="club-invite">
@@ -229,11 +198,9 @@ export function ClubMenu({
           ))}
           <section className="club-rules">
             <strong>{t("invite.rules")}</strong>
-            <p>{t("invite.points")}</p>
             <p>{t("invite.ruleLive", { every: club.referralEvery, bonus: club.referralBonus })}</p>
-            <p>{t("invite.rule3")}</p>
             <p>{t("invite.rule4")}</p>
-            <button type="button" onClick={() => onView("gifts")}>{t("invite.toBonus")}</button>
+            <button type="button" onClick={() => onView("gifts")}>{t("gifts.history")}</button>
           </section>
         </>
       ) : null}

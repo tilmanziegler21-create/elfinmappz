@@ -2,13 +2,48 @@ import { useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { CrystalIllustration } from "./CrystalIllustration";
 import { EmptyState } from "./EmptyState";
-import { api, todayDate, type ApiCourier, type AuthPhase, type SessionUser } from "./api";
+import { api, ApiError, type ApiCourier, type AuthPhase, type SessionUser } from "./api";
 import { courierChatLink } from "./telegram";
 import { cartTitle, orderNumber } from "./lineLabel";
 import { priceCart, euro } from "./products";
-import { bundleOffer } from "./setBundle";
 import { tapSpring } from "./motion";
 import { moneyLocale, useI18n } from "./i18n";
+
+type CreatedOrder = { orderId: string; displayNumber?: number | null; totalAmount: number };
+type Meeting = { courierId: string; courierName: string; method: "courier" | "pickup"; date: string; time: string };
+type Attempt = { snapshot: string; key: string; created?: CreatedOrder; meeting?: Meeting };
+const ATTEMPT_KEY = "elfin-checkout-attempt";
+
+function storedAttempts(): Attempt[] {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(ATTEMPT_KEY) || "[]");
+    if (Array.isArray(saved)) return saved.filter((item) => typeof item?.snapshot === "string" && typeof item.key === "string");
+  } catch { /* private mode */ }
+  return [];
+}
+
+function storeAttempt({ snapshot, key, meeting }: Attempt) {
+  try {
+    const others = storedAttempts().filter((item) => item.snapshot !== snapshot);
+    sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify([...others, { snapshot, key, meeting }]));
+  } catch { /* private mode */ }
+}
+
+function savedAttempt(snapshot: string): Attempt {
+  const saved = storedAttempts().find((item) => item.snapshot === snapshot);
+  if (saved) return saved;
+  const attempt = { snapshot, key: `checkout-${crypto.randomUUID()}` };
+  storeAttempt(attempt);
+  return attempt;
+}
+
+function clearAttempt(snapshot: string) {
+  try {
+    const others = storedAttempts().filter((item) => item.snapshot !== snapshot);
+    if (others.length) sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify(others));
+    else sessionStorage.removeItem(ATTEMPT_KEY);
+  } catch { /* private mode */ }
+}
 
 export function CheckoutScreen({
   cart,
@@ -20,6 +55,8 @@ export function CheckoutScreen({
   payments = ["cash"],
   botUrl = null,
   couriers,
+  ordersAvailable,
+  deliveryDate,
   onClearCart,
   onCatalog,
   onHome,
@@ -36,7 +73,9 @@ export function CheckoutScreen({
   payments?: string[];
   botUrl?: string | null;
   couriers: ApiCourier[];
-  onClearCart: () => void;
+  ordersAvailable: boolean;
+  deliveryDate: string;
+  onClearCart: (purchased: Record<string, number>) => void;
   onCatalog: () => void;
   onHome?: () => void;
   onOrders: () => void;
@@ -48,26 +87,43 @@ export function CheckoutScreen({
   const money = moneyLocale(lang);
   const priced = priceCart(cart);
   const lines = priced.lines;
-  const total = priced.total;
-  const idempotencyKey = useRef(`checkout-${crypto.randomUUID()}`);
-  const createdId = useRef<string | null>(null);
-  const confirmed = useRef(false);
+  const positions = lines.length + priced.bundles.length;
+  const toItem = (line: { variant: { id: string }; qty: number }) => ({ productId: line.variant.id, quantity: line.qty });
+  const items = [...lines.map(toItem), ...priced.bundles.map((bundle) => ({
+    offerId: bundle.offerId,
+    quantity: 1,
+    components: bundle.components.map(toItem),
+  }))];
+  const snapshot = JSON.stringify([user.tgId, city, items, priced.bundles.map((bundle) => bundle.key)]);
+  const attempt = useRef<Attempt | null>(null);
+  const retryMeeting = (attempt.current?.snapshot === snapshot ? attempt.current : storedAttempts().find((item) => item.snapshot === snapshot))?.meeting;
+  const submitting = useRef(false);
+  const [quotedTotal, setQuotedTotal] = useState<{ snapshot: string; total: number } | null>(null);
+  const total = quotedTotal?.snapshot === snapshot ? quotedTotal.total : priced.total;
   const [fulfillment, setFulfillment] = useState<"delivery" | "pickup">("delivery");
   const [courierId, setCourierId] = useState("");
   const courier = couriers.find((item) => item.courier_id === courierId) ?? null;
   const slots = courier?.slots ?? [];
-  const [time, setTime] = useState(slots[0] ?? "");
+  const [selection, setSelection] = useState({ date: "", time: "" });
+  const time = selection.date === deliveryDate && slots.includes(selection.time) ? selection.time : "";
   const [payment, setPayment] = useState("cash");
   const [error, setError] = useState<string | null>(null);
   const [phase, setPhase] = useState<"form" | "loading" | "done">("form");
   const [orderId, setOrderId] = useState<string | null>(null);
   const [displayNumber, setDisplayNumber] = useState<number | null>(null);
   const [doneTotal, setDoneTotal] = useState(total);
+  const [doneMeeting, setDoneMeeting] = useState({ courier: "", time: "" });
   const [noticePending, setNoticePending] = useState(false);
   const [writeCourier, setWriteCourier] = useState<{ url?: string; start?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const signedOut = !verified && (!token || authPhase === "expired" || authPhase === "error" || authFailed);
   const telegramGate = !(Boolean(user.tgId) && !signedOut);
+  const slotsAvailable = couriers.some((item) => item.slots.length > 0);
+  const checkoutBlocked = busy || telegramGate || (!retryMeeting && (!ordersAvailable || !slotsAvailable || priced.requiresQuote));
+
+  function setTime(next: string) {
+    setSelection({ date: deliveryDate, time: next });
+  }
 
   function chooseCourier(id: string) {
     const next = couriers.find((item) => item.courier_id === id);
@@ -76,7 +132,7 @@ export function CheckoutScreen({
   }
 
   function reportCheckout(code: string) {
-    const requestId = idempotencyKey.current;
+    const requestId = attempt.current?.key ?? `checkout-${crypto.randomUUID()}`;
     void api("/api/order/trace", {
       method: "POST",
       headers: { "x-request-id": requestId },
@@ -85,7 +141,7 @@ export function CheckoutScreen({
   }
 
   async function submit() {
-    if (busy || phase !== "form") return;
+    if (submitting.current || phase === "loading" || !positions) return;
     if (telegramGate) {
       reportCheckout(!token ? "NO_BEARER" : "AUTH_PHASE");
       setError(authFailed || authPhase === "expired" || authPhase === "error"
@@ -93,102 +149,121 @@ export function CheckoutScreen({
         : t("checkout.gate"));
       return;
     }
+    if (!retryMeeting && (!ordersAvailable || !deliveryDate)) {
+      setError(t("checkout.ordersUnavailable"));
+      return;
+    }
+    if (!retryMeeting && priced.requiresQuote) {
+      setError(t("product.qtyInfo"));
+      return;
+    }
     if (!payments.includes(payment)) {
       reportCheckout("PAYMENT_UNAVAILABLE");
       setError(t("checkout.badPay"));
       return;
     }
-    if (!courier) {
+    if (!retryMeeting && !courier) {
       reportCheckout("NO_COURIER");
       setError(t("checkout.needCourier"));
       return;
     }
-    if (!time) {
+    if (!retryMeeting && !time) {
       reportCheckout("NO_SLOT");
       setError(t("checkout.needTime"));
       return;
     }
+    const meeting = retryMeeting ?? {
+      courierId: courier?.courier_id || "",
+      courierName: courier?.name || "",
+      method: fulfillment === "delivery" ? "courier" : "pickup",
+      date: deliveryDate,
+      time,
+    } satisfies Meeting;
     setError(null);
+    submitting.current = true;
     setBusy(true);
     setPhase("loading");
-    let charged = total;
+    const current = attempt.current?.snapshot === snapshot ? attempt.current : savedAttempt(snapshot);
+    attempt.current = current;
+    let orderConfirmed = false;
     try {
-      if (!createdId.current) {
-        const created = await api<{ orderId: string; displayNumber?: number | null; totalAmount?: number }>("/api/order/create", {
+      if (!current.created) {
+        const created = await api<CreatedOrder>("/api/order/create", {
           method: "POST",
           token,
-          headers: { "Idempotency-Key": idempotencyKey.current, "x-request-id": idempotencyKey.current },
+          headers: { "Idempotency-Key": current.key, "x-request-id": current.key },
           body: {
             city,
             promoCode: "",
-            setOffer: bundleOffer(cart)?.offerId || "",
-            items: lines.map((line) => ({
-              productId: line.variant.id,
-              quantity: line.qty,
-              variant: line.variant.label,
-            })),
+            expectedTotal: total,
+            items,
           },
         });
-        createdId.current = created.orderId;
-        if (created.displayNumber) setDisplayNumber(created.displayNumber);
-        if (typeof created.totalAmount === "number") charged = created.totalAmount;
+        if (!created.orderId || !Number.isFinite(created.totalAmount)) throw new Error("INVALID_ORDER_RESPONSE");
+        current.created = created;
+        if (Math.round(created.totalAmount * 100) !== Math.round(total * 100)) {
+          throw new ApiError("PRICE_CHANGED", { totalAmount: created.totalAmount });
+        }
       }
-      if (!confirmed.current) {
-        const confirmedBody = await api<{ telegram?: boolean; displayNumber?: number | null; writeCourier?: { url?: string; start?: string } }>("/api/order/confirm", {
-          method: "POST",
-          token,
-          headers: { "x-request-id": idempotencyKey.current },
-          body: {
-            orderId: createdId.current,
-            city,
-            deliveryMethod: fulfillment === "delivery" ? "courier" : "pickup",
-            courier_id: courier.courier_id,
-            delivery_date: todayDate(),
-            delivery_time: time,
-            promoCode: "",
-            courierData: {
-              address: "",
-              comment: "",
-              user: {
-                tgId: user.tgId,
-                username: user.username,
-              },
-            },
-          },
-        });
-        confirmed.current = true;
-        if (confirmedBody.displayNumber) setDisplayNumber(confirmedBody.displayNumber);
-        setNoticePending(confirmedBody.telegram === false);
-        setWriteCourier(confirmedBody.writeCourier ?? null);
-      }
-      try {
-        await api("/api/order/payment", {
-          method: "POST",
-          token,
-          body: {
-            orderId: createdId.current,
-            city,
-            paymentMethod: payment,
-            bonusApplied: 0,
-          },
-        });
-      } catch {
-        /* The order is already stored. A later payment write must not look like a failed checkout. */
-      }
-      setDoneTotal(charged);
-      setOrderId(createdId.current);
+      setQuotedTotal({ snapshot, total: current.created.totalAmount });
+      current.meeting = meeting;
+      storeAttempt(current);
+      const confirmed = await api<{ telegram?: boolean; displayNumber?: number | null; writeCourier?: { url?: string; start?: string } }>("/api/order/confirm", {
+        method: "POST",
+        token,
+        headers: { "x-request-id": current.key },
+        body: {
+          orderId: current.created.orderId,
+          city,
+          deliveryMethod: meeting.method,
+          courier_id: meeting.courierId,
+          delivery_date: meeting.date,
+          delivery_time: meeting.time,
+          courierData: { address: "", comment: "" },
+        },
+      });
+      orderConfirmed = true;
+      setDisplayNumber(confirmed.displayNumber ?? current.created.displayNumber ?? null);
+      setNoticePending(confirmed.telegram === false);
+      setWriteCourier(confirmed.writeCourier ?? null);
+      const paid = await api<{ finalAmount?: number | null; status?: string }>("/api/order/payment", {
+        method: "POST",
+        token,
+        body: { orderId: current.created.orderId, city, paymentMethod: payment, bonusApplied: 0 },
+      });
+      if (paid.status === "cancelled") throw new ApiError("ORDER_CANCELLED", {});
+      setDoneTotal(typeof paid.finalAmount === "number" && Number.isFinite(paid.finalAmount) ? paid.finalAmount : current.created.totalAmount);
+      setOrderId(current.created.orderId);
+      setDoneMeeting({ courier: meeting.courierName, time: meeting.time });
       setPhase("done");
-      onClearCart();
+      clearAttempt(snapshot);
+      attempt.current = null;
+      setQuotedTotal(null);
+      onClearCart(cart);
     } catch (reason) {
-      setBusy(false);
       setPhase("form");
       const message = reason instanceof Error ? reason.message : "";
+      if (["SLOT_UNAVAILABLE", "ORDERS_UNAVAILABLE", "INSUFFICIENT_STOCK", "Выберите курьера", "Выберите время", "CONFIRM_CONFLICT"].includes(message) && !orderConfirmed) {
+        delete current.meeting;
+        storeAttempt(current);
+      }
+      if (reason instanceof ApiError && message === "PRICE_CHANGED" && typeof reason.data.totalAmount === "number" && Number.isFinite(reason.data.totalAmount)) {
+        setQuotedTotal({ snapshot, total: reason.data.totalAmount });
+      }
+      if (message === "ORDER_EXPIRED" || message === "ORDER_CANCELLED") {
+        attempt.current = null;
+        clearAttempt(snapshot);
+        setQuotedTotal(null);
+      }
       if (message === "Сервер не ответил.") reportCheckout("SERVER_UNREACHABLE");
-      setError(checkoutNotice(message, t));
+      setError(orderConfirmed && message !== "ORDER_CANCELLED" ? t("checkout.paymentRetry") : checkoutNotice(message, t));
+    } finally {
+      setBusy(false);
+      submitting.current = false;
     }
   }
 
-  if (phase === "done" && orderId) {
+  if (phase === "done" && orderId && positions === 0) {
     const writeHref = courierChatLink(writeCourier, botUrl);
     return (
       <div className="empty-state">
@@ -201,8 +276,8 @@ export function CheckoutScreen({
         <h2 className="empty-title">{t("checkout.done")}</h2>
         <p className="empty-text">{t("checkout.order", { id: orderNumber({ displayNumber, orderId }) })}</p>
         <p className="empty-text">{t("checkout.status")}</p>
-        <p className="empty-text">{t("checkout.courierLine", { name: courier?.name || t("checkout.assigned") })}</p>
-        <p className="empty-text">{t("checkout.when", { time })}</p>
+        <p className="empty-text">{t("checkout.courierLine", { name: doneMeeting.courier || t("checkout.assigned") })}</p>
+        <p className="empty-text">{t("checkout.when", { time: doneMeeting.time })}</p>
         <p className="empty-text">{t("checkout.sum", { sum: euro(doneTotal, money) })}</p>
         {noticePending ? <p className="checkout-note">{t("checkout.notice")}</p> : null}
         <div className="empty-actions">
@@ -214,7 +289,7 @@ export function CheckoutScreen({
     );
   }
 
-  if (lines.length === 0) {
+  if (!positions) {
     return (
       <EmptyState
         variant="cart"
@@ -250,10 +325,16 @@ export function CheckoutScreen({
       ) : null}
       <div className="checkout-scroll">
         <div className="order-seg" role="group" aria-label={t("checkout.method")}>
-          <button type="button" className={fulfillment === "pickup" ? "is-on" : ""} onClick={() => { setFulfillment("pickup"); setError(null); }}>{t("checkout.pickup")}</button>
-          <button type="button" className={fulfillment === "delivery" ? "is-on" : ""} onClick={() => { setFulfillment("delivery"); setError(null); }}>{t("checkout.delivery")}</button>
+          <button type="button" className={fulfillment === "pickup" ? "is-on" : ""} disabled={Boolean(retryMeeting)} onClick={() => { setFulfillment("pickup"); setError(null); }}>{t("checkout.pickup")}</button>
+          <button type="button" className={fulfillment === "delivery" ? "is-on" : ""} disabled={Boolean(retryMeeting)} onClick={() => { setFulfillment("delivery"); setError(null); }}>{t("checkout.delivery")}</button>
         </div>
         <div className="checkout-card">
+          {priced.bundles.map((bundle) => (
+            <div className="checkout-line" key={bundle.key}>
+              <span>{t(`set.${bundle.offerId}.title`)} · {bundle.components.map((line) => `${cartTitle(line.product, line.variant)} × ${line.qty}`).join(", ")}</span>
+              <strong>1</strong>
+            </div>
+          ))}
           {lines.map((line) => (
             <div className="checkout-line" key={line.key}>
               <span>{cartTitle(line.product, line.variant)}</span>
@@ -269,23 +350,26 @@ export function CheckoutScreen({
         ) : authPhase === "initializing" ? null : (
           <p className="checkout-note">{authPhase === "expired" || authPhase === "error" || authFailed ? t("checkout.auth") : t("checkout.gate")}{botUrl && /^https:\/\/t\.me\/(?!\d+$)[A-Za-z0-9_]{5,32}$/.test(botUrl) ? <> <a href={botUrl} target="_blank" rel="noopener noreferrer">{t("checkout.openTg")}</a></> : null}</p>
         )}
+        {!retryMeeting && (!ordersAvailable ? <p className="checkout-note">{t("checkout.ordersUnavailable")}</p> : !slotsAvailable ? <p className="checkout-note">{t("checkout.slotsUnavailable")}</p> : null)}
         <div className="order-block">
           <label className={courierId ? "order-field is-set" : "order-field"}>
             <span>{t("checkout.courier")}</span>
-            <select value={courierId} onChange={(event) => chooseCourier(event.target.value)}>
+            <select value={courierId} onChange={(event) => chooseCourier(event.target.value)} disabled={Boolean(retryMeeting)}>
               <option value="">{t("checkout.pickCourier")}</option>
+              {retryMeeting && !courier ? <option value={retryMeeting.courierId}>{retryMeeting.courierName}</option> : null}
               {couriers.map((item) => (
-                <option key={item.courier_id} value={item.courier_id}>{item.name} · {item.time_from}–{item.time_to}</option>
+                <option key={item.courier_id} value={item.courier_id} disabled={!item.slots.length}>{item.name} · {item.time_from}–{item.time_to}</option>
               ))}
             </select>
           </label>
-          <label className={time ? "order-field is-set" : "order-field"}>
+          <label className={time || retryMeeting ? "order-field is-set" : "order-field"}>
             <span>{t("checkout.time")}</span>
-            <select value={time} onChange={(event) => setTime(event.target.value)} disabled={!courier}>
+            <select value={retryMeeting?.time ?? time} onChange={(event) => setTime(event.target.value)} disabled={Boolean(retryMeeting) || !courier || !slots.length}>
               <option value="">{courier ? t("checkout.time") : t("checkout.timeFirst")}</option>
+              {retryMeeting && !slots.includes(retryMeeting.time) ? <option value={retryMeeting.time}>{retryMeeting.time}</option> : null}
               {slots.map((slot) => <option key={slot} value={slot}>{slot}</option>)}
             </select>
-            {slots.length > 0 ? (
+            {!retryMeeting && slots.length > 0 ? (
               <div className="time-picks" role="listbox" aria-label={t("checkout.time")}>
                 {slots.map((slot) => (
                   <button key={slot} type="button" className={time === slot ? "is-on" : ""} onClick={() => setTime(slot)}>{slot}</button>
@@ -308,18 +392,18 @@ export function CheckoutScreen({
         <p className="cart-caption">{t("checkout.cashOnly")}</p>
         <div className="order-sum">
           <span>{t("checkout.goods")}</span>
-          <strong>{euro(priced.total, money)}</strong>
+          <strong>{priced.requiresQuote ? t("product.qtyTalk") : euro(priced.total, money)}</strong>
           <span>{t("checkout.fulfillment")}</span>
           <strong>{fulfillment === "pickup" ? t("checkout.pickup") : t("checkout.delivery")}</strong>
           <span className="is-total">{t("cart.total")}</span>
-          <strong className="is-total">{euro(total, money)}</strong>
+          <strong className="is-total">{priced.requiresQuote ? t("product.qtyTalk") : euro(total, money)}</strong>
         </div>
         <motion.button
           type="button"
           className="btn btn-primary"
           onClick={submit}
-          disabled={busy || telegramGate}
-          whileTap={reduce || busy || telegramGate ? undefined : { scale: 0.97 }}
+          disabled={checkoutBlocked}
+          whileTap={reduce || checkoutBlocked ? undefined : { scale: 0.97 }}
           transition={tapSpring}
         >
           {t("checkout.confirm")}
@@ -330,7 +414,12 @@ export function CheckoutScreen({
 }
 
 function checkoutNotice(message: string, t: (key: string) => string) {
+  if (message === "PRICE_CHANGED") return t("checkout.priceChanged");
+  if (message === "LIQUID_QUOTE_REQUIRED") return t("product.qtyInfo");
+  if (message === "ORDER_EXPIRED" || message === "ORDER_CANCELLED") return t("checkout.orderExpired");
   if (message === "ORDERS_NEED_DATABASE") return t("checkout.noDb");
+  if (message === "ORDERS_UNAVAILABLE") return t("checkout.ordersUnavailable");
+  if (message === "SLOT_UNAVAILABLE") return t("checkout.needTime");
   if (message === "Выберите курьера") return t("checkout.needCourier");
   if (message === "Выберите время") return t("checkout.needTime");
   if (message === "Укажите адрес" || message === "Укажите точку встречи") return message.endsWith(".") ? message : `${message}.`;

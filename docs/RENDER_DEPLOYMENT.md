@@ -75,6 +75,10 @@ npm run telegram:webhook:setup
 
 Запись в таблицу кодом не включается.
 
+Гейт заказов закрыт по умолчанию. Для проверенной книги Hamburg он требует `ENABLE_LIVE_ORDERS=1`, `SHEETS_TAB_CODE=HH` и `SHEETS_CONFIRMED_WAREHOUSE_ID`, совпадающий с `GOOGLE_SHEETS_SPREADSHEET_ID`. Остатки для заказа берутся только из `products_HH`; записи в Google Sheets этот гейт не разрешает.
+
+Для локальных fixtures нужны `ORDER_FIXTURES=1` и `ENABLE_LIVE_ORDERS=1` в `NODE_ENV=test` или в dev с `DEMO_CATALOG=1`. `ORDER_FIXTURE_NOW` фиксирует время расчёта слотов только в таком окружении. Production не принимает fixtures.
+
 ## Хранение
 
 Локально заказы, пользователи, идемпотентность и уведомления лежат в `data/*.json`. На Render этот диск временный.
@@ -85,7 +89,7 @@ npm run telegram:webhook:setup
 
 ## Проверка и откат
 
-`GET /api/health` не ходит в Google. `GET /api/ready` сообщает API, Telegram, вкладки HH, тип диска и `writes: false`. Секреты и пути туда не входят.
+`GET /api/health` не ходит в Google. Публичный `GET /api/ready` возвращает общие статусы `api`, `telegram`, `sheets`, `database` и `writes: false`, без сведений о курьерах, заказах и уведомлениях.
 
 Откат: в Render открыть предыдущий успешный деплой и выбрать Rollback. Секреты при этом не меняются.
 

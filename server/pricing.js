@@ -1,11 +1,5 @@
-import { priceCategory } from "./categoryRules.js";
-
-function numericTiers(prices) {
-  return Object.entries(prices || {})
-    .map(([key, value]) => ({ qty: Number(key), price: Number(value) }))
-    .filter((entry) => Number.isFinite(entry.qty) && entry.qty > 0 && Number.isFinite(entry.price) && entry.price > 0)
-    .sort((a, b) => a.qty - b.qty);
-}
+import { liquidGroup, manualLiquidQuantity, tierUnitAt, unitCents } from "../shopRules.js";
+export { shelfPrices } from "../shopRules.js";
 
 function splitRules(liquidPrices) {
   if (!liquidPrices || typeof liquidPrices !== "object" || Array.isArray(liquidPrices)) {
@@ -23,21 +17,6 @@ function splitRules(liquidPrices) {
   };
 }
 
-function unitPriceAtQuantity(quantity, prices) {
-  const tiers = numericTiers(prices);
-  if (!tiers.length || quantity <= 0) return 0;
-  let unitPrice = tiers[0].price;
-  for (const tier of tiers) {
-    if (quantity >= tier.qty) unitPrice = tier.price;
-  }
-  return unitPrice;
-}
-
-export const shelfPrices = {
-  liquids: { 1: 18, 2: 16, 3: 14 },
-  liquids1: { 1: 20, 2: 18, 3: 17, 5: 15 },
-};
-
 export function liquidTierMap(rules) {
   const liquids = {};
   for (const rule of rules || []) {
@@ -52,33 +31,28 @@ export function liquidTierMap(rules) {
 export function calculateOrderPricing(items, liquidPrices) {
   const rules = splitRules(liquidPrices);
   let subtotal = 0;
-  const buckets = {
-    liquids: { qty: 0, base: 0 },
-    liquids1: { qty: 0, base: 0 },
+  let discount = 0;
+  const quantities = { liquids: 0, liquids1: 0 };
+  for (const item of items) {
+    const group = liquidGroup(item.category, item.brand);
+    if (group) quantities[group] += Number(item.quantity);
+  }
+  const tiers = {
+    liquids: tierUnitAt(rules.liquids, quantities.liquids),
+    liquids1: tierUnitAt(rules.liquids1, quantities.liquids1),
   };
   for (const item of items) {
-    const line = Number(item.quantity) * Number(item.price);
-    subtotal += line;
-    const group = priceCategory(item.category);
-    if (!group) continue;
-    buckets[group].qty += Number(item.quantity);
-    buckets[group].base += line;
-  }
-  let discount = 0;
-  if (!rules.ambiguous) {
-    for (const group of ["liquids", "liquids1"]) {
-      const table = rules[group];
-      const bucket = buckets[group];
-      const tiers = numericTiers(table);
-      if (!tiers.length || bucket.qty <= 0) continue;
-      const total = Math.round(bucket.qty * unitPriceAtQuantity(bucket.qty, table) * 100) / 100;
-      discount += Math.max(0, bucket.base - total);
-    }
+    const group = liquidGroup(item.category, item.brand);
+    const base = unitCents(item.price);
+    const charged = unitCents(item.price, group ? tiers[group] : null);
+    subtotal += base * Number(item.quantity);
+    discount += (base - charged) * Number(item.quantity);
   }
   return {
-    subtotal: Math.round(subtotal * 100) / 100,
-    discount: Math.round(discount * 100) / 100,
+    subtotal: subtotal / 100,
+    discount: discount / 100,
     ambiguous: rules.ambiguous,
+    requiresQuote: Boolean(rules.liquids && quantities.liquids >= manualLiquidQuantity),
   };
 }
 
@@ -110,6 +84,7 @@ export function priceOrder(items, liquidPrices, promoCode, user, promos) {
   const base = calculateOrderPricing(items, liquidPrices);
   if (!Number.isFinite(base.subtotal) || base.subtotal <= 0) return { ok: false, error: "INVALID_ORDER" };
   if (base.ambiguous) return { ok: false, error: "PRICE_RULES_AMBIGUOUS" };
+  if (base.requiresQuote) return { ok: false, error: "LIQUID_QUOTE_REQUIRED" };
   let discount = base.discount;
   let amount = Math.max(0, base.subtotal - discount);
   const promo = evaluatePromo(promoCode, amount, promos);

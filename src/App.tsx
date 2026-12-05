@@ -7,7 +7,7 @@ import { bindTelegramViewport, resolveTelegramWebApp, telegramBotLink, telegramW
 import { BOOT_TIMEOUT_MS, bootPhase, bootProgress, WARM_KEY, type BootMarks } from "./boot";
 import { ElfinSplash } from "./components/ElfinSplash";
 import { CartScreen } from "./CartScreen";
-import { Catalog } from "./CatalogScreen";
+import { Catalog, productSummary, type CatalogSection } from "./CatalogScreen";
 import { shopSection } from "./categoryRules";
 import { CheckoutScreen } from "./CheckoutScreen";
 import { CourierScreen } from "./CourierScreen";
@@ -15,8 +15,9 @@ import { OrdersScreen } from "./OrdersScreen";
 import { CountBump } from "./CountBump";
 import { ProductScreen } from "./ProductScreen";
 import { catalogIdentity, lineTitle } from "./catalogLine";
-import { mediaByBrand, mediaBySku } from "./productMedia";
-import { CART_KEY, clampLineQty, defaultVariant, euro, findProduct, lineKey, products, quantityOffer, readLooseCart, sanitizeCart, setShelfPrices, setSheetCatalog, type Availability, type Product, type Variant } from "./products";
+import { mediaBySku } from "./productMedia";
+import { CART_KEY, clampLineQty, defaultVariant, euro, findProduct, fitsBundle, lineKey, lineUnit, products, quantityOffer, readLooseCart, sanitizeCart, setShelfPrices, setSheetCatalog, type Availability, type Product, type Variant } from "./products";
+import { bundleKey, clearLegacyBundle, physicalCart, readBundleKey } from "./setBundle";
 import { sectionItem, sectionList, tapSpring } from "./motion";
 import { prewarmImages } from "./ImagePreloader";
 import { languageName, languages, useI18n, type Lang } from "./i18n";
@@ -58,17 +59,12 @@ function flavorCount(count: number) {
   return `${count} ${word}`;
 }
 
-function openHomeSection(section: string, onOpen: (screen: Screen) => void) {
-  sessionStorage.setItem("elfin-open-section", section);
-  onOpen("catalog");
-}
-
 function productSlug(name: string) {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return slug || "item";
 }
 
-function productFromRows(items: SheetRow[], name: string, image?: string, id?: string): Product {
+function productFromRows(items: SheetRow[], name: string, id?: string): Product {
   const flavors = items.map((row) => (row.name || "").trim());
   const variants: Variant[] = items.map((row) => {
     const closed = row.active === false || row.stock <= 0;
@@ -88,6 +84,7 @@ function productFromRows(items: SheetRow[], name: string, image?: string, id?: s
   const selling = variants.filter((item) => item.stock > 0);
   const stock = selling.reduce((sum, item) => sum + item.stock, 0);
   const identity = catalogIdentity(items[0].brand || "");
+  const image = variants.length === 1 ? mediaBySku(variants[0].id, variants[0].label)?.image : undefined;
   return {
     id: id || productSlug(name),
     name,
@@ -134,13 +131,14 @@ function groupSheetRows(rows: SheetRow[]): Product[] {
   for (const items of groups.values()) {
     const identity = catalogIdentity(items[0].brand || "");
     const unique = uniqueNamedRows(items);
-    const own = unique.filter((row) => mediaBySku(row.sku));
-    const shared = unique.filter((row) => !mediaBySku(row.sku));
-    for (const row of own) {
-      const media = mediaBySku(row.sku);
-      grouped.push(productFromRows([row], (row.name || identity.title).trim(), media?.image, row.sku.toLowerCase()));
+    // Keep the existing Pepper Mint product ID (including cart lines and deep links)
+    // independently of whether it has a verified photo.
+    const pepper = unique.find((row) => row.sku.toUpperCase() === "VOEX-PEPPER-MINT");
+    if (pepper) {
+      grouped.push(productFromRows([pepper], (pepper.name || identity.title).trim(), pepper.sku.toLowerCase()));
     }
-    if (shared.length) grouped.push(productFromRows(shared, identity.title, mediaByBrand(identity.title)?.image));
+    const shared = unique.filter((row) => row !== pepper);
+    if (shared.length) grouped.push(productFromRows(shared, identity.title));
   }
   return grouped;
 }
@@ -172,6 +170,7 @@ export function App() {
     sessionStorage.getItem(AGE_KEY) === "ok" ? "ok" : "pending",
   );
   const [screen, setScreen] = useState<Screen>(readProductOrigin);
+  const [catalogVisit, setCatalogVisit] = useState<{ section: CatalogSection } | null>(null);
   const [productId, setProductId] = useState<string | null>(readProductHash);
   const [startQty, setStartQty] = useState(1);
   const catalogScroll = useRef(0);
@@ -184,6 +183,8 @@ export function App() {
   const [botUrl, setBotUrl] = useState<string | null>(null);
   const [shopCity, setShopCity] = useState("HH");
   const [couriers, setCouriers] = useState<ApiCourier[]>([]);
+  const [ordersEnabled, setOrdersEnabled] = useState(false);
+  const [delivery, setDelivery] = useState<{ date: string; available: boolean }>({ date: "", available: false });
   const [catalogMode, setCatalogMode] = useState<"loading" | "demo" | "live" | "error">("loading");
   const [liveProducts, setLiveProducts] = useState<Product[]>([]);
   const [bootNonce, setBootNonce] = useState(0);
@@ -221,6 +222,7 @@ export function App() {
 
   useEffect(() => {
     localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    clearLegacyBundle();
   }, [cart]);
 
   const catalogReady = catalogMode === "demo" || catalogMode === "live";
@@ -242,6 +244,7 @@ export function App() {
     let alive = true;
     setTelegramReady(false);
     setConfigReady(false);
+    setOrdersEnabled(false);
     setAuthReady(false);
     setImagesReady(false);
     setBootFailed(false);
@@ -260,11 +263,12 @@ export function App() {
       if (current.telegram && current.config && current.auth && current.catalog && current.images) return;
       setBootFailed(true);
     }, BOOT_TIMEOUT_MS);
-    api<{ city: string; cityName?: string; devAuth: boolean; catalog?: string; payments?: string[]; botUsername?: string | null }>("/api/config")
+    api<{ city: string; cityName?: string; devAuth: boolean; catalog?: string; payments?: string[]; botUsername?: string | null; ordersAvailable?: boolean }>("/api/config")
       .then(async (config) => {
         if (!alive) return;
         setConfigReady(true);
         setShopCity(config.city || "HH");
+        setOrdersEnabled(config.ordersAvailable === true);
         setPayments(Array.isArray(config.payments) && config.payments.length > 0 ? config.payments : ["cash"]);
         setBotUrl(telegramBotLink(config.botUsername));
         if (config.catalog === "demo") {
@@ -375,17 +379,45 @@ export function App() {
           }
         });
     }
-    api<{ couriers?: ApiCourier[] }>(`/api/couriers?city=${encodeURIComponent(shopCity)}`, { token: session?.token })
-      .then((data) => {
-        if (alive) setCouriers(Array.isArray(data.couriers) ? data.couriers : []);
-      })
-      .catch(() => {
-        if (alive) setCouriers([]);
-      });
     return () => {
       alive = false;
     };
   }, [configReady, catalogMode, shopCity, session?.token]);
+
+  useEffect(() => {
+    if (!configReady || catalogMode === "error") return;
+    let alive = true;
+    let loading = false;
+    async function refreshCouriers() {
+      if (loading) return;
+      loading = true;
+      try {
+        const data = await api<{ couriers?: ApiCourier[]; deliveryDate?: string; ordersAvailable?: boolean }>(
+          `/api/couriers?city=${encodeURIComponent(shopCity)}`,
+          { token: session?.token },
+        );
+        if (!alive) return;
+        const date = typeof data.deliveryDate === "string" ? data.deliveryDate : "";
+        setCouriers(Array.isArray(data.couriers) ? data.couriers : []);
+        setDelivery({ date, available: Boolean(date) && data.ordersAvailable === true });
+      } catch {
+        if (alive) {
+          setCouriers([]);
+          setDelivery({ date: "", available: false });
+        }
+      } finally {
+        loading = false;
+      }
+    }
+    void refreshCouriers();
+    const timer = checkoutOpen ? window.setInterval(refreshCouriers, 30_000) : undefined;
+    if (checkoutOpen) window.addEventListener("focus", refreshCouriers);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshCouriers);
+    };
+  }, [configReady, catalogMode, shopCity, session?.token, checkoutOpen]);
 
   useEffect(() => {
     const read = () => {
@@ -473,6 +505,13 @@ export function App() {
     setScreen(next);
   }
 
+  function showCatalogSection(section: CatalogSection) {
+    showScreen("catalog");
+    scrolls.current.catalog = 0;
+    catalogScroll.current = 0;
+    setCatalogVisit({ section });
+  }
+
   function closeProduct() {
     opening.current = null;
     setProductId(null);
@@ -488,18 +527,28 @@ export function App() {
     if (!product || !variant || variant.availability === "out" || variant.stock <= 0) return "unavailable";
     const key = lineKey(product.id, variant.id);
     const have = cartRef.current[key] ?? 0;
-    const room = variant.stock - have;
-    if (room <= 0) return "limit";
-    const next = { ...cartRef.current, [key]: have + Math.min(qty, room) };
+    const room = variant.stock - (physicalCart(cartRef.current)[key] ?? 0);
+    if (room < qty) return "limit";
+    const next = { ...cartRef.current, [key]: have + qty };
+    cartRef.current = next;
+    setCart(next);
+    return "added";
+  }
+
+  function addBundle(offerId: string, lines: Record<string, number>): "added" | "limit" {
+    const key = bundleKey(offerId, lines);
+    if (!fitsBundle(key, cartRef.current)) return "limit";
+    const next = { ...cartRef.current, [key]: 1 };
     cartRef.current = next;
     setCart(next);
     return "added";
   }
 
   function changeQty(key: string, qty: number) {
-    const next = clampLineQty(key, qty);
-    if (!next) return;
-    setCart((current) => (current[key] === next ? current : { ...current, [key]: next }));
+    setCart((current) => {
+      const next = clampLineQty(key, qty, current);
+      return !next || !current[key] || current[key] === next ? current : { ...current, [key]: next };
+    });
   }
 
   function removeLine(key: string) {
@@ -512,9 +561,11 @@ export function App() {
   }
 
   function restoreLine(key: string, qty: number) {
-    const next = clampLineQty(key, qty);
-    if (!next) return;
-    setCart((current) => (current[key] ? current : { ...current, [key]: next }));
+    setCart((current) => {
+      if (current[key]) return current;
+      const next = readBundleKey(key) ? (fitsBundle(key, current) ? 1 : null) : clampLineQty(key, qty, current);
+      return next ? { ...current, [key]: next } : current;
+    });
   }
 
   useEffect(() => {
@@ -584,7 +635,7 @@ export function App() {
             {heldRef.current.includes("home") ? (
               <section className={view === "home" ? "panel panel-home is-current" : "panel panel-home"} hidden={view !== "home"}>
                 <Home
-                  onOpen={showScreen}
+                  onCatalog={showCatalogSection}
                   onProduct={openProduct}
                   shelf={catalogMode === "live" ? liveProducts.filter((item) => shopSection(item.category) !== "Наборы").slice(0, 4) : []}
                   liquids={catalogMode === "live" ? liveProducts.filter((item) => item.category.trim().toLowerCase() === "liquids" || item.category.trim().toLowerCase() === "liquids1") : []}
@@ -596,10 +647,12 @@ export function App() {
             {heldRef.current.includes("catalog") ? (
               <section className={view === "catalog" ? "panel panel-home is-current" : "panel panel-home"} hidden={view !== "catalog"}>
                 <Catalog
+                  bannerVisit={catalogVisit}
                   mode={catalogMode}
                   items={liveProducts}
                   cart={cart}
                   onAdd={addToCart}
+                  onAddBundle={addBundle}
                   onOpen={openProduct}
                   onRefresh={() => setCatalogMode("loading")}
                 />
@@ -628,6 +681,7 @@ export function App() {
               <section className={view === "profile" ? "panel panel-home is-current" : "panel panel-home"} hidden={view !== "profile"}>
                 <Profile
                   session={session}
+                  botUrl={botUrl}
                   authPhase={authPhase}
                   authError={authError}
                   onCourier={() => {
@@ -723,7 +777,11 @@ export function App() {
               payments={payments}
               botUrl={botUrl}
               couriers={couriers}
-              onClearCart={() => setCart({})}
+              ordersAvailable={ordersEnabled && delivery.available}
+              deliveryDate={delivery.date}
+              onClearCart={(purchased) => setCart((current) => Object.fromEntries(Object.entries(current)
+                .map(([key, qty]) => [key, qty - (purchased[key] ?? 0)] as const)
+                .filter(([, qty]) => qty > 0)))}
               onCatalog={() => showScreen("catalog")}
               onHome={() => showScreen("home")}
               onOrders={() => showScreen("orders")}
@@ -773,14 +831,14 @@ function Press({
 }
 
 function Home({
-  onOpen,
+  onCatalog,
   onProduct,
   shelf,
   liquids,
   live,
   onClub,
 }: {
-  onOpen: (screen: Screen) => void;
+  onCatalog: (section: CatalogSection) => void;
   onProduct: (id: string, qty?: number) => void;
   shelf: Product[];
   liquids: Product[];
@@ -810,10 +868,12 @@ function Home({
   }, [langOpen]);
   const cards = live ? shelf : products.filter((item) => shopSection(item.category)).slice(0, 4);
   const hits = liquids.flatMap((item) => {
-    const offer = quantityOffer(item.category);
+    const variant = defaultVariant(item);
+    if (!variant) return [];
+    const offer = quantityOffer(item.category, variant.price, item.brand);
     if (!offer) return [];
     return offer.steps
-      .filter((step) => !step.talk && step.qty >= 2 && step.save > 0 && item.variants.some((variant) => variant.stock >= step.qty))
+      .filter((step) => !step.talk && step.qty >= 2 && step.save > 0 && variant.stock >= step.qty)
       .map((step) => ({ id: `${item.id}-${step.qty}`, item, step }));
   });
   return (
@@ -872,37 +932,37 @@ function Home({
         <>
           <h2 className="home-keep">{t("home.together")}</h2>
           <div className="home-slides">
-            {[
-              ["/assets/home/slides/restock.jpg", "catalog", "Жидкости"],
-              ["/assets/home/slides/sale.jpg", "catalog", "Все"],
-              ["/assets/home/slides/popular.jpg", "catalog", "Все"],
-              ["/assets/home/slides/new.jpg", "catalog", "Устройства"],
-              ["/assets/home/slides/back.jpg", "catalog", "Жидкости"],
-            ].map(([src, , section]) => (
-              <button key={src} type="button" className="home-slide" onClick={() => openHomeSection(section, onOpen)}>
-                <img src={src} alt="" />
+            {([
+              ["/assets/home/slides/restock.jpg", "Жидкости", "home.bannerRestock"],
+              [`/assets/home/promo/place-${theme}.jpg`, "Все", "home.bannerCatalog"],
+              ["/assets/home/slides/popular.jpg", "Все", "home.bannerPopular"],
+              ["/assets/home/slides/new.jpg", "Устройства", "home.bannerNew"],
+              ["/assets/home/slides/back.jpg", "Жидкости", "home.bannerBack"],
+            ] as const).map(([src, section, label]) => (
+              <button key={label} type="button" className="home-slide" aria-label={t(label)} onClick={() => onCatalog(section)}>
+                <img src={src} alt="" style={label === "home.bannerCatalog" ? { objectFit: "contain" } : undefined} />
               </button>
             ))}
           </div>
           <div className="home-cat-head">
             <h2>{t("home.categories")}</h2>
-            <button type="button" className="home-all" onClick={() => openHomeSection("Все", onOpen)}>{t("home.allCatalog")}</button>
+            <button type="button" className="home-all" onClick={() => onCatalog("Все")}>{t("home.allCatalog")}</button>
           </div>
           <div className="home-cats">
-            {[
-              ["/assets/home/cats/liquids.jpg", "Жидкости"],
-              ["/assets/home/cats/pods.jpg", "POD"],
-              ["/assets/home/cats/cartridges.jpg", "Картриджи"],
-              ["/assets/home/cats/disposables.jpg", "Устройства"],
-              ["/assets/home/cats/sets.jpg", "Наборы"],
-            ].map(([src, section]) => (
-              <button key={section} type="button" className="home-cat" onClick={() => openHomeSection(section, onOpen)}>
+            {([
+              ["/assets/home/cats/liquids.jpg", "Жидкости", "catalog.liquids"],
+              ["/assets/home/cats/pods.jpg", "POD", "home.catPods"],
+              ["/assets/home/cats/cartridges.jpg", "Картриджи", "home.catCartridges"],
+              ["/assets/home/cats/disposables.jpg", "Устройства", "home.catDisposables"],
+              ["/assets/home/cats/sets.jpg", "Наборы", "catalog.sets"],
+            ] as const).map(([src, section, label]) => (
+              <button key={section} type="button" className="home-cat" aria-label={t(label)} onClick={() => onCatalog(section)}>
                 <img src={src} alt="" />
               </button>
             ))}
           </div>
           <div className="home-hints">
-            <button type="button" onClick={() => openHomeSection("Наборы", onOpen)}><img src="/assets/home/hints/sets.jpg" alt={t("home.hintSets")} /></button>
+            <button type="button" onClick={() => onCatalog("Наборы")}><img src="/assets/home/hints/sets.jpg" alt={t("home.hintSets")} /></button>
             <button type="button" onClick={() => onClub("perks")}><img src="/assets/home/hints/discount.jpg" alt={t("home.hintDiscount")} /></button>
             <button type="button" onClick={() => onClub("club")}><img src="/assets/home/hints/bonus.jpg" alt={t("home.bonusTitle")} /></button>
             <button type="button" onClick={() => onClub("invite")}><img src="/assets/home/hints/invite.jpg" alt={t("home.inviteTitle")} /></button>
@@ -939,15 +999,15 @@ function Home({
       <motion.div className="catalog home-vitrine" variants={sectionItem}>
         <div className="home-shelf-head">
           <h2>{t("home.catalog")} {live ? null : <span className="home-demo">{t("home.demo")}</span>}</h2>
-          <button type="button" className="home-all" onClick={() => onOpen("catalog")}>{t("home.all")}</button>
+          <button type="button" className="home-all" onClick={() => onCatalog("Все")}>{t("home.all")}</button>
         </div>
         <div className="shelf">
           {cards.map((item) => (
             <button key={item.id} type="button" className="product home-card" data-kind={setNumberOf(item) ? "set" : undefined} onClick={() => onProduct(item.id)}>
               <HomeArt item={item} theme={theme} />
               <span className="product-name">{lineTitle(item)}</span>
-              <span className="product-flavor">{item.flavor}</span>
-              <span className="product-price"><strong>{live ? euro(item.price) : "—"}</strong></span>
+              <span className="product-flavor">{productSummary(item, t)}</span>
+              <span className="product-price"><strong>{live ? euro(lineUnit(item.category, item.price, 1, item.brand)) : "—"}</strong></span>
             </button>
           ))}
         </div>
@@ -1022,6 +1082,7 @@ function HomeArt({ item, theme }: { item: Product; theme: "light" | "dark" }) {
 
 function Profile({
   session,
+  botUrl,
   authPhase,
   authError,
   onCourier,
@@ -1035,6 +1096,7 @@ function Profile({
   onRefer,
 }: {
   session: Session | null;
+  botUrl: string | null;
   authPhase: AuthPhase;
   authError?: string | null;
   onCourier: () => void;
@@ -1087,6 +1149,14 @@ function Profile({
           <button type="button" className="club-row" onClick={() => onClub("gifts")}><span>{t("profile.gifts")}</span><b>›</b></button>
           <button type="button" className="club-row" onClick={() => onClub("perks")}><span>{t("profile.perks")}</span><b>›</b></button>
           <button type="button" className="club-row" onClick={onOrders}><span>{t("profile.orders")}</span><b>›</b></button>
+          {botUrl ? (
+            <>
+              <a className="club-row" href={botUrl} target="_blank" rel="noopener noreferrer" aria-describedby="profile-support-help">
+                <span>{t("profile.support")}</span><b aria-hidden="true">›</b>
+              </a>
+              <p id="profile-support-help" className="empty-text">{t("profile.supportHelp")}</p>
+            </>
+          ) : <p className="empty-text">{t("profile.supportUnavailable")}</p>}
           <button type="button" className="club-row" onClick={() => setLangOpen(true)}><span>{t("profile.settings")}</span><b>›</b></button>
         </>
       )}

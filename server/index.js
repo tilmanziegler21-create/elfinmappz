@@ -5,9 +5,9 @@ import { fileURLToPath } from "url";
 import express from "express";
 import jwt from "jsonwebtoken";
 import { loyaltyForDelivered } from "./loyalty.js";
-import { clubSnapshot, codeFor, tgIdFromCode } from "./club.js";
-import { liquidTierMap, priceOrder, shelfPrices } from "./pricing.js";
-import { setDealPrice } from "./setOffers.js";
+import { cashPaidAmount, clubSnapshot, codeFor, isNewReferralCustomer, tgIdFromCode } from "./club.js";
+import { priceOrder, shelfPrices } from "./pricing.js";
+import { orderLines } from "./orderLines.js";
 import {
   activeReservations,
   addReservation,
@@ -20,7 +20,6 @@ import {
   ensureRuntimeState,
   fieldKind,
   releaseReservations,
-  reservationCleanup,
   upsertOrderRow,
   whenPersisted,
   withOrderLock,
@@ -35,7 +34,8 @@ import { customerHandle, formatLine, orderNumber } from "./lineLabel.js";
 import { httpsUrl, onceUpdate } from "./bot.js";
 import { language } from "./botCopy.js";
 import { configureBot, dispatchUpdate, runPolling, telegramProbeState } from "./botPoll.js";
-import { courierSlots } from "./slots.js";
+import { berlinDate, courierSlots, validCourierSlot } from "./slots.js";
+import { orderSourceMode, slotNow, warehouseConfirmed } from "./orderGate.js";
 
 const PORT = Number(process.env.PORT || 8787);
 const CITY = String(process.env.CITY_CODE || "HH").trim();
@@ -128,6 +128,34 @@ function useLocalCatalog() {
   return process.env.NODE_ENV === "test" && process.env.SHEETS_CATALOG !== "1";
 }
 
+function checkoutSource() {
+  if (process.env.NODE_ENV === "production" && storageMode() !== "persistent") return null;
+  return orderSourceMode(useLocalCatalog());
+}
+
+async function checkoutCatalog() {
+  const source = checkoutSource();
+  if (source === "fixtures") return { source, products: workbook().products, couriers: workbook().couriers };
+  if (source !== "sheets") return null;
+  const data = await readHamburgSources();
+  return Array.isArray(data.warehouseProducts)
+    ? { ...data, source, products: data.warehouseProducts }
+    : null;
+}
+
+async function requireOrderGate(req, res, next) {
+  try {
+    req.orderCatalog = await checkoutCatalog();
+  } catch {
+    req.orderCatalog = null;
+  }
+  if (!req.orderCatalog) {
+    mark(req, "ORDER_VALIDATED", "ORDERS_UNAVAILABLE");
+    return res.status(503).json({ error: "ORDERS_UNAVAILABLE" });
+  }
+  next();
+}
+
 const puffyRow = {
   id: "PUFFY-BERRY-CHERRY",
   sku: "PUFFY-BERRY-CHERRY",
@@ -167,10 +195,11 @@ function withVoex(products) {
 }
 
 function outsideHold(sku) {
-  if (workbook().products.some((row) => row.sku === sku)) return 0;
+  const localSku = workbook().products.some((row) => row.sku === sku);
   let qty = 0;
   for (const move of db().stockMoves) {
     if (move.status !== "applied" && move.status !== "done") continue;
+    if (move.source === "fixtures" || (!move.source && localSku)) continue;
     const line = (move.lines || []).reduce((sum, item) => (item.sku === sku ? sum + Number(item.qty) : sum), 0);
     if (move.type === "commit") qty += line;
     if (move.type === "return") qty -= line;
@@ -178,10 +207,10 @@ function outsideHold(sku) {
   return Math.max(0, qty);
 }
 
-function partFree(rows, sku) {
+function partFree(rows, sku, exceptOrderId) {
   const row = rows.find((item) => item.sku === sku);
-  const reserved = activeReservations(sku).reduce((sum, item) => sum + Number(item.qty), 0);
-  return Math.max(0, Number(row?.stock || 0) - reserved - outsideHold(sku));
+  const reserved = activeReservations(sku).reduce((sum, item) => item.order_id === exceptOrderId ? sum : sum + Number(item.qty), 0);
+  return Math.max(0, Number(row?.stock || 0) - reserved - (rows === workbook().products ? 0 : outsideHold(sku)));
 }
 
 function shownStock(raw, products) {
@@ -191,16 +220,9 @@ function shownStock(raw, products) {
   });
 }
 
-async function shopCatalog() {
-  if (useLocalCatalog()) return { products: workbook().products, couriers: workbook().couriers };
-  try {
-    const data = await readHamburgSources();
-    const raw = withVoex(withPuffy(data.products));
-    return { ...data, products: raw };
-  } catch (error) {
-    if (process.env.NODE_ENV === "production") throw error;
-    return { products: workbook().products, couriers: workbook().couriers };
-  }
+function catalogRows(data) {
+  if (checkoutSource() === "sheets" && Array.isArray(data.warehouseProducts)) return data.warehouseProducts;
+  return withVoex(withPuffy(data.products));
 }
 
 function localProducts() {
@@ -236,8 +258,6 @@ function publicUser(user) {
   };
 }
 
-const lastOrderTrace = { stage: "pending", code: "" };
-
 function requestIdOf(req) {
   const raw = String(req.get("x-request-id") || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 48);
   return raw || `srv-${Date.now().toString(36)}`;
@@ -246,8 +266,6 @@ function requestIdOf(req) {
 function orderTrace(requestId, stage, code) {
   const safeStage = String(stage || "").replace(/[^A-Z_]/g, "").slice(0, 40) || "UNKNOWN";
   const safeCode = String(code || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 48) || "UNKNOWN";
-  lastOrderTrace.stage = safeStage;
-  lastOrderTrace.code = safeCode;
   console.log(`ORDER requestId=${requestId} stage=${safeStage} code=${safeCode}`);
 }
 
@@ -460,10 +478,6 @@ async function courierForUser(user) {
   return workbook().couriers.find((item) => item.tg_id === tg && item.active) || null;
 }
 
-function slots(courier) {
-  return courierSlots(courier);
-}
-
 function maskPhone(phone) {
   const digits = String(phone || "").replace(/\D/g, "");
   if (digits.length < 4) return "";
@@ -602,7 +616,15 @@ function telegramFailureCode(status, description) {
   return "TELEGRAM_REJECTED";
 }
 
-async function notifyCourier(order, courier = courierById(order.courier_id), requestId) {
+function canSendOrderNotice(order) {
+  const source = checkoutSource();
+  return source && source === order?.stock_source
+    && order.delivery_locked && order.stock_committed
+    && ["pending", "assigned", "picked_up"].includes(normalizeStatus(order.status));
+}
+
+async function notifyCourier(order, courier, requestId) {
+  if (!canSendOrderNotice(order) || !courier?.active) return null;
   const presence = tgPresence(courier?.tg_id);
   if (requestId) {
     orderTrace(requestId, "COURIER_RESOLVED", courier?.courier_id ? "ok" : "missing");
@@ -629,6 +651,7 @@ async function notifyCourier(order, courier = courierById(order.courier_id), req
     kind: "courier",
   });
   await trySendNotice(notice, async (item) => {
+    if (!canSendOrderNotice(order)) return { ok: false, code: "ORDERS_UNAVAILABLE" };
     if (requestId) orderTrace(requestId, "NOTIFICATION_ATTEMPTED", "ok");
     const token = String(process.env.TELEGRAM_BOT_TOKEN || "");
     const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -672,30 +695,47 @@ function linesOf(orderId) {
 }
 
 function sameMeeting(order, next) {
+  const place = order.delivery_requested_address ?? order.delivery_address ?? "";
+  const samePlace = String(place) === next.place
+    || (order.delivery_requested_address == null && next.method === "pickup" && !next.place);
   return order.delivery_method === next.method
     && order.courier_id === next.courier
     && String(order.delivery_date || "") === next.date
     && String(order.delivery_time || "") === next.time
-    && String(order.delivery_address || "") === next.place
+    && samePlace
     && String(order.comment || "") === next.comment;
 }
 
-function commitStock(order) {
-  if (order.stock_committed) return;
+function commitStock(order, catalog) {
+  const source = catalog?.source;
+  if (!source || source !== checkoutSource()) return "ORDERS_UNAVAILABLE";
+  if (order.stock_committed) return order.stock_source === source ? null : "ORDERS_UNAVAILABLE";
+  const lines = linesOf(order.id);
+  const quantities = new Map();
+  for (const { sku, qty } of lines) {
+    if (!sku || !Number.isSafeInteger(qty) || qty < 1) return "INSUFFICIENT_STOCK";
+    quantities.set(sku, (quantities.get(sku) || 0) + qty);
+  }
+  if (!quantities.size || [...quantities].some(([sku, qty]) =>
+    !catalog.products.some((row) => row.sku === sku && row.active !== false)
+      || partFree(catalog.products, sku, order.id) < qty
+  )) return "INSUFFICIENT_STOCK";
+
   const id = `commit:${order.id}`;
   let move = db().stockMoves.find((item) => item.id === id);
   if (!move) {
-    move = { id, order_id: order.id, type: "commit", lines: linesOf(order.id), status: "pending" };
+    move = { id, order_id: order.id, type: "commit", lines, status: "pending", source };
     db().stockMoves.push(move);
-    persist();
   }
-  if (move.status !== "pending") return;
-  const localLines = move.lines.filter((line) => workbook().products.some((row) => row.sku === line.sku));
-  if (localLines.length) adjustStock(localLines, -1);
+  if (move.status !== "pending" || (move.source && move.source !== source)) return "ORDERS_UNAVAILABLE";
+  move.source = source;
+  move.lines = lines;
+  if (source === "fixtures") adjustStock(lines, -1);
   move.status = "applied";
+  order.stock_source = source;
   order.stock_committed = true;
   releaseReservations(order.id);
-  persist();
+  return null;
 }
 
 function reverseBonuses(order) {
@@ -716,6 +756,31 @@ function reverseBonuses(order) {
     if (referral.first && user) user.first_paid_order_at = "";
   }
   order.bonus_reversed = true;
+}
+
+function settleCashBonuses(order) {
+  const paid = cashPaidAmount(order);
+  if (paid <= 0) return;
+  const { users, orders } = db();
+  const buyer = own(users, order.user_id);
+  if (!buyer) return;
+
+  // An existing cashback field is a legacy payment posting, even when it is zero.
+  if (!Object.hasOwn(order, "cashback_earned")) {
+    const earn = CASHBACK_PERCENT > 0 ? money(paid * CASHBACK_PERCENT / 100) : 0;
+    order.cashback_earned = earn;
+    if (earn > 0) buyer.bonus_balance = money(Number(buyer.bonus_balance || 0) + earn);
+  }
+
+  const referredBy = String(buyer.referred_by || "");
+  const referrer = own(users, referredBy);
+  if (!referrer || referredBy === String(buyer.tg_id) || order.referral_bonus || !isNewReferralCustomer(buyer, orders, order)) return;
+  const conversions = Number(referrer.referral_conversions || 0) + 1;
+  const amount = REFERRAL_REQUIRED > 0 && conversions % REFERRAL_REQUIRED === 0 ? REFERRAL_BONUS : 0;
+  if (amount) referrer.bonus_balance = money(Number(referrer.bonus_balance || 0) + amount);
+  referrer.referral_conversions = conversions;
+  buyer.first_paid_order_at = order.cash_at;
+  order.referral_bonus = { tgId: referredBy, amount, conversions: 1, first: true };
 }
 
 function returnStock(order, reason) {
@@ -739,13 +804,14 @@ function returnStock(order, reason) {
       type: order.stock_committed ? "return" : "release",
       lines: linesOf(order.id),
       status: "pending",
+      source: order.stock_source,
     };
     db().stockMoves.push(move);
     persist();
   }
   if (move.status === "pending") {
     if (move.type === "return") {
-      adjustStock(move.lines, 1);
+      if (move.source !== "sheets") adjustStock(move.lines, 1);
       order.stock_returned = true;
     } else releaseReservations(order.id);
     move.status = "applied";
@@ -774,9 +840,9 @@ function resumeStockMoves() {
   for (const move of db().stockMoves) {
     const order = own(db().orders, move.order_id);
     if (!order) continue;
-    if (move.status === "pending" && move.type === "commit") commitStock(order);
+    // A legacy unfinished debit must be revalidated by confirm against the current slot and warehouse.
     if (move.status === "pending" && move.type === "return") {
-      adjustStock(move.lines, 1);
+      if (move.source !== "sheets" && order.stock_source !== "sheets") adjustStock(move.lines, 1);
       order.stock_returned = true;
       move.status = "applied";
       persist();
@@ -817,31 +883,59 @@ function confirmPayload(order, courier) {
     telegram: Boolean(order.telegram_sent),
     orderId: order.id,
     displayNumber: Number.isInteger(Number(order.display_number)) && Number(order.display_number) >= 1001 ? Number(order.display_number) : null,
-    courierName: courier?.name || "",
+    courierName: courier?.name || order.courier_name || "",
     writeCourier: writeCourierFor(courier, order.id),
   };
 }
 
-async function applyConfirm(order, next, data, courier, requestId) {
+async function applyConfirm(order, next, data, requestId) {
+  const current = normalizeStatus(order.status);
+  if (current === "cancelled") return { status: 409, payload: { error: "ORDER_CANCELLED" } };
+  if (current === "buffer" && Date.parse(order.expires_at) <= Date.now()) {
+    return { status: 409, payload: { error: "ORDER_EXPIRED" } };
+  }
   if (order.delivery_locked) {
     if (!sameMeeting(order, next)) return { status: 409, payload: { error: "CONFIRM_CONFLICT" } };
-    if (!order.courier_notified_at) {
-      order.courier_notified_at = new Date().toISOString();
+    const courier = canSendOrderNotice(order) ? await courierRecord(order.courier_id) : null;
+    if (!order.courier_notified_at && !order.telegram_sent) {
       const notice = await recordCourierNotice(requestId, order, courier);
-      order.telegram_sent = Boolean(notice?.sent);
+      if (notice) {
+        order.courier_notified_at = new Date().toISOString();
+        order.telegram_sent = Boolean(notice.sent);
+        persist();
+      }
     }
-    persist();
     return { status: 200, payload: confirmPayload(order, courier) };
   }
-  const current = normalizeStatus(order.status);
-  if (current === "cancelled" || current === "delivered") return { status: 409, payload: { error: "CONFIRM_CONFLICT" } };
-  commitStock(order);
+  if (current === "delivered") return { status: 409, payload: { error: "CONFIRM_CONFLICT" } };
+  let catalog;
+  try {
+    catalog = await checkoutCatalog();
+  } catch {
+    catalog = null;
+  }
+  if (!catalog) return { status: 503, payload: { error: "ORDERS_UNAVAILABLE" } };
+  if ((order.checkout_source && order.checkout_source !== catalog.source) || (!order.checkout_source && catalog.source === "sheets")) {
+    return { status: 503, payload: { error: "ORDERS_UNAVAILABLE" } };
+  }
+  if (current === "buffer" && Date.parse(order.expires_at) <= Date.now()) {
+    return { status: 409, payload: { error: "ORDER_EXPIRED" } };
+  }
+  const courier = catalog.couriers.find((item) => item.active && item.courier_id === next.courier);
+  if (!courier) return { status: 400, payload: { error: "Выберите курьера" } };
+  if (!validCourierSlot(courier, next.date, next.time, slotNow())) {
+    return { status: 400, payload: { error: "SLOT_UNAVAILABLE" } };
+  }
+  const problem = commitStock(order, catalog);
+  if (problem) return { status: problem === "ORDERS_UNAVAILABLE" ? 503 : 409, payload: { error: problem } };
   if (current === "buffer") order.status = "pending";
   order.delivery_method = next.method;
   order.courier_id = next.courier;
+  order.courier_name = courier.name;
   order.delivery_date = next.date;
   order.delivery_time = next.time;
-  order.delivery_address = next.place;
+  order.delivery_requested_address = next.place;
+  order.delivery_address = next.method === "pickup" && courier.meeting_place ? courier.meeting_place : next.place;
   order.comment = next.comment;
   const verified = publicUsername(data.user?.username);
   if (verified) order.username = verified;
@@ -855,7 +949,7 @@ async function applyConfirm(order, next, data, courier, requestId) {
     delivery_date: next.date,
     delivery_time: next.time,
     delivery_method: next.method,
-    delivery_address: next.place,
+    delivery_address: order.delivery_address,
     comment: next.comment,
     user_name: order.user_name,
     stock_committed: "TRUE",
@@ -863,9 +957,13 @@ async function applyConfirm(order, next, data, courier, requestId) {
     items_json: JSON.stringify(orderItems(order.id)),
   });
   if (!order.courier_notified_at || !order.telegram_sent) {
-    order.courier_notified_at = order.courier_notified_at || new Date().toISOString();
+    await whenPersisted();
     const notice = await recordCourierNotice(requestId, order, courier);
-    order.telegram_sent = Boolean(notice?.sent);
+    if (notice) {
+      order.courier_notified_at = order.courier_notified_at || new Date().toISOString();
+      order.telegram_sent = Boolean(notice.sent);
+      persist();
+    }
   }
   return { status: 200, payload: confirmPayload(order, courier) };
 }
@@ -877,7 +975,7 @@ app.get("/api/health", (_req, res) => {
     cityName: CITY_NAME,
     catalog: useLocalCatalog() ? "demo" : "sheets",
     sheetCode: sheetCode(),
-    warehouseConfirmed: false,
+    warehouseConfirmed: warehouseConfirmed(useLocalCatalog()),
     writes: false,
   });
 });
@@ -886,19 +984,22 @@ let sheetsReadyCache = { at: 0, value: "unavailable" };
 
 async function sheetsReady() {
   if (Date.now() - sheetsReadyCache.at < 60_000) return sheetsReadyCache.value;
+  let timeout;
   try {
     const titles = await Promise.race([
       listSheetTitles(),
       new Promise((_, reject) => {
         const error = new Error("SHEETS_TIMEOUT");
         error.code = "SHEETS_TIMEOUT";
-        setTimeout(() => reject(error), 4000);
+        timeout = setTimeout(() => reject(error), 4000);
       }),
     ]);
     const report = hhTabReport(titles);
     sheetsReadyCache = { at: Date.now(), value: report.ready ? "ready" : "missing" };
   } catch (error) {
     sheetsReadyCache = { at: Date.now(), value: error.code === "SHEETS_HH_MISSING" ? "missing" : "unavailable" };
+  } finally {
+    clearTimeout(timeout);
   }
   return sheetsReadyCache.value;
 }
@@ -907,7 +1008,10 @@ function storageMode() {
   if (String(process.env.DATABASE_URL || "").trim()) return "persistent";
   const mount = String(process.env.RENDER_DISK_MOUNT || "").trim();
   const dir = String(process.env.DATA_DIR || "").trim();
-  if (mount && dir.startsWith(mount)) return "persistent";
+  if (mount && dir) {
+    const relative = path.relative(mount, dir);
+    if (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) return "persistent";
+  }
   return "ephemeral";
 }
 
@@ -932,107 +1036,13 @@ function refuseEphemeralOrders(req, res, next) {
   next();
 }
 
-function latestCheckoutFact(couriers = []) {
-  const orders = Object.values(db().orders || {}).filter((item) => item && item.id);
-  const latest = orders.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))[0];
-  const openOrders = orders
-    .filter((order) => ["pending", "assigned", "picked_up"].includes(normalizeStatus(order.status)))
-    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))
-    .slice(0, 8)
-    .map((order) => orderNoticeFact(order, couriers));
-  if (!latest) return { orderId: "", orderStatus: "", courierId: "", orderNotice: "none", orderHttp: 0, orderCount: 0, recipientAllowed: "no_recipient", messageId: 0, openOrders };
-  const fact = orderNoticeFact(latest, couriers);
-  return { ...fact, orderCount: orders.length, openOrders };
-}
-
-function orderNoticeFact(order, couriers) {
-  const courier = couriers.find((item) => item.courier_id === order.courier_id);
-  const notice = (db().notices || []).find((item) => item.order_id === order.id && (item.kind === "courier" || String(item.id || "").startsWith("courier:")));
-  const messageId = Number(notice?.telegram_message_id);
-  const tg = String(courier?.tg_id || "").trim();
-  return {
-    orderId: String(order.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40),
-    orderStatus: String(order.status || "").replace(/[^a-z_]/g, "").slice(0, 20),
-    courierId: String(order.courier_id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32),
-    courierTg: courier ? tgPresence(courier.tg_id) : "absent",
-    recipientAllowed: !/^\d+$/.test(tg) ? "no_recipient" : (telegramTestMode() ? (new Set(String(process.env.TELEGRAM_TEST_IDS || "").split(",").map((item) => item.trim()).filter(Boolean)).has(tg) ? "yes" : "no") : "yes"),
-    orderNotice: notice ? noticeResultCode(notice) : "none",
-    orderHttp: Number(notice?.http_status || 0),
-    messageId: Number.isInteger(messageId) && messageId > 0 ? messageId : 0,
-    sentAt: /^\d{4}-\d{2}-\d{2}T/.test(String(notice?.sent_at || "")) ? String(notice.sent_at) : "",
-  };
-}
-
-let courierTgCache = { at: 0, value: { "C-001": "unread", "C-002": "unread" } };
-
-async function courierRowsForReady() {
-  if (useLocalCatalog()) return workbook().couriers;
-  try {
-    const data = await readHamburgSources();
-    return data.couriers || [];
-  } catch {
-    return workbook().couriers;
-  }
-}
-
-async function courierTgPresence() {
-  if (Date.now() - courierTgCache.at < 60_000) return courierTgCache.value;
-  try {
-    const data = await readHamburgSources();
-    const value = {};
-    for (const id of ["C-001", "C-002"]) {
-      const row = (data.couriers || []).find((item) => item.courier_id === id);
-      value[id] = row ? tgPresence(row.tg_id) : "absent";
-    }
-    courierTgCache = { at: Date.now(), value };
-    return value;
-  } catch {
-    return courierTgCache.value;
-  }
-}
-
 app.get("/api/ready", async (_req, res) => {
   const telegram = process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_WEBHOOK_SECRET ? "configured" : "not configured";
-  const probe = telegramProbeState();
-  const courierRows = await courierRowsForReady();
-  const checkout = latestCheckoutFact(courierRows);
-  const couriers = await courierTgPresence();
-  const testIds = String(process.env.TELEGRAM_TEST_IDS || "").split(",").map((item) => item.trim()).filter(Boolean);
   res.json({
     api: "ready",
     telegram,
-    telegramGetMe: probe.getMe,
-    telegramBot: probe.username || "",
-    telegramWebhook: probe.webhook,
-    telegramPending: probe.pendingUpdates,
-    telegramLastError: probe.lastError,
-    orderStage: lastOrderTrace.stage,
-    orderCode: lastOrderTrace.code,
-    orderId: checkout.orderId,
-    orderStatus: checkout.orderStatus,
-    courierId: checkout.courierId,
-    orderNotice: checkout.orderNotice,
-    orderHttp: checkout.orderHttp,
-    orderCount: checkout.orderCount,
-    courierTgC001: couriers["C-001"],
-    courierTgC002: couriers["C-002"],
-    testMode: telegramTestMode() ? "on" : "off",
-    testModeEffective: telegramTestMode() ? "on" : "off",
-    testModeValue: ["", "0", "1", "false", "true", "off", "on", "no", "yes"].includes(String(process.env.TELEGRAM_TEST_MODE ?? "").trim().toLowerCase()) ? (String(process.env.TELEGRAM_TEST_MODE ?? "").trim().toLowerCase() || "empty") : "other",
-    allowedRecipientCount: testIds.length,
-    recipientAllowed: checkout.recipientAllowed,
-    messageId: checkout.messageId,
-    openOrders: checkout.openOrders,
-    testIds: testIds.length ? "set" : "empty",
     sheets: await sheetsReady(),
     database: storageMode(),
-    stateSchema: Number(db().schemaVersion || 0),
-    users: fieldKind("users"),
-    reservations: fieldKind("reservations"),
-    orders: fieldKind("orders"),
-    orderIdempotency: fieldKind("orderIdempotency"),
-    reservationCleanup: reservationCleanup(),
-    orderNumbers: "sequence",
     writes: false,
   });
 });
@@ -1044,7 +1054,8 @@ app.get("/api/config", (_req, res) => {
     devAuth: DEV_AUTH,
     catalog: useLocalCatalog() ? "demo" : "sheets",
     sheetCode: sheetCode(),
-    warehouseConfirmed: false,
+    warehouseConfirmed: warehouseConfirmed(useLocalCatalog()),
+    ordersAvailable: checkoutSource() !== null,
     loyalty: process.env.ENABLE_LOYALTY === "1",
     priceMatch: process.env.ENABLE_PRICE_MATCH === "1",
     liveOrders: process.env.ENABLE_LIVE_ORDERS === "1",
@@ -1120,8 +1131,8 @@ app.get("/api/catalog", async (req, res) => {
   if (useLocalCatalog()) return res.json({ source: "demo", city, products: localProducts() });
   try {
     const data = await readHamburgSources();
-    const raw = withVoex(withPuffy(data.products));
-    res.json({ source: "sheets", city: "HH", products: shownStock(raw, raw).map(withMedia), liquidPrices: liquidTierMap(data.prices?.rules) });
+    const raw = catalogRows(data);
+    res.json({ source: "sheets", city: "HH", products: shownStock(raw, raw).map(withMedia), liquidPrices: shelfPrices });
   } catch (error) {
     const failure = sheetsFailure(error);
     res.status(failure.status).json(failure.body);
@@ -1138,7 +1149,8 @@ app.get("/api/products/:id", async (req, res) => {
   }
   try {
     const data = await readHamburgSources();
-    const product = data.products.find((item) => item.id === req.params.id || item.sku === req.params.id);
+    const rows = catalogRows(data);
+    const product = shownStock(rows, rows.filter((item) => item.id === req.params.id || item.sku === req.params.id))[0];
     if (!product) return res.status(404).json({ error: "NOT_FOUND", source: "sheets" });
     res.json({ source: "sheets", product: withMedia(product) });
   } catch (error) {
@@ -1147,34 +1159,40 @@ app.get("/api/products/:id", async (req, res) => {
   }
 });
 
-function buyerCourier(item) {
+function buyerCourier(item, now) {
   return {
     courier_id: item.courier_id,
     name: item.name,
     time_from: item.time_from,
     time_to: item.time_to,
     meeting_place: item.meeting_place || "",
-    slots: slots(item),
+    slots: courierSlots(item, now),
   };
 }
 
 app.get("/api/couriers", async (req, res) => {
   const city = cityOf(req.query.city || CITY);
   if (!city) return res.status(400).json({ error: "INVALID_CITY" });
+  res.setHeader("Cache-Control", "no-store");
   if (useLocalCatalog()) {
+    const now = slotNow();
     return res.json({
       source: "demo",
-      couriers: workbook().couriers.filter((item) => item.active).map(buyerCourier),
+      ordersAvailable: checkoutSource() === "fixtures",
+      deliveryDate: berlinDate(now),
+      couriers: workbook().couriers.filter((item) => item.active).map((item) => buyerCourier(item, now)),
     });
   }
   try {
     const data = await readHamburgSources();
+    const now = slotNow();
     res.json({
       source: "sheets",
       city: "HH",
-      warehouseConfirmed: false,
-      couriers: data.couriers.map(buyerCourier),
-      courierSheet: data.courierSheet,
+      warehouseConfirmed: warehouseConfirmed(false) && Array.isArray(data.warehouseProducts),
+      ordersAvailable: checkoutSource() === "sheets" && Array.isArray(data.warehouseProducts),
+      deliveryDate: berlinDate(now),
+      couriers: data.couriers.map((item) => buyerCourier(item, now)),
     });
   } catch (error) {
     const failure = sheetsFailure(error);
@@ -1182,7 +1200,8 @@ app.get("/api/couriers", async (req, res) => {
   }
 });
 
-app.post("/api/order/create", beginOrderTrace, refuseEphemeralOrders, requireAuth, async (req, res) => {
+const creatingOrders = new Set();
+app.post("/api/order/create", beginOrderTrace, refuseEphemeralOrders, requireAuth, requireOrderGate, async (req, res) => {
   const city = cityOf(req.body?.city);
   const items = req.body?.items;
   if (!city || !Array.isArray(items) || items.length === 0 || items.length > 50) {
@@ -1192,106 +1211,77 @@ app.post("/api/order/create", beginOrderTrace, refuseEphemeralOrders, requireAut
   if (!acceptState(res, req.orderTraceId)) return;
   const headerKey = String(req.headers["idempotency-key"] || "").trim().slice(0, 128);
   const key = headerKey ? `${req.user.tg_id}:${headerKey}` : "";
+  const promo = String(req.body?.promoCode || "").slice(0, 64);
+  const setOffer = String(req.body?.setOffer || "");
+  const fingerprint = crypto.createHash("sha256").update(JSON.stringify([city, items, promo, setOffer])).digest("hex");
   if (key) {
-    const existing = own(db().orderIdempotency, key);
-    if (existing && existing.expiresAt > Date.now() && existing.payload) {
-      mark(req, "ORDER_PERSISTED", "replay");
-      return res.json(existing.payload);
-    }
-    if (existing && existing.pending) {
+    if (creatingOrders.has(key)) {
       mark(req, "ORDER_VALIDATED", "ORDER_IN_PROGRESS");
       return res.status(409).json({ error: "ORDER_IN_PROGRESS" });
     }
-    if (key) db().orderIdempotency[key] = { pending: true, expiresAt: Date.now() + 10 * 60 * 1000 };
+    const existing = own(db().orderIdempotency, key);
+    if (existing?.payload) {
+      if (existing.fingerprint && existing.fingerprint !== fingerprint) return res.status(409).json({ error: "IDEMPOTENCY_CONFLICT" });
+      mark(req, "ORDER_PERSISTED", "replay");
+      return res.json(existing.payload);
+    }
+    creatingOrders.add(key);
   }
-
-  let catalog;
   try {
-    catalog = await shopCatalog();
-  } catch (error) {
-    if (key) delete db().orderIdempotency[key];
-    const failure = sheetsFailure(error);
-    mark(req, "ORDER_VALIDATED", failure.body.error);
-    return res.status(failure.status).json(failure.body);
+    await createBuffer(req, res, { city, items, promo, setOffer, key, fingerprint });
+  } finally {
+    if (key) creatingOrders.delete(key);
   }
-  const normalized = [];
-  const claimed = new Map();
-  const stockRows = catalog.products;
-  const freeOf = (sku) => partFree(stockRows, sku) - (claimed.get(sku) || 0);
-  for (const item of items) {
-    if (!item || typeof item !== "object") {
-      if (key) delete db().orderIdempotency[key];
-      mark(req, "ORDER_VALIDATED", "INVALID_ORDER");
-      return res.status(400).json({ error: "Invalid order data" });
-    }
-    const sku = String(item.productId || "").trim().slice(0, 80);
-    const qty = Number(item.quantity);
-    if (!sku || !Number.isInteger(qty) || qty < 1 || qty > 500) {
-      if (key) delete db().orderIdempotency[key];
-      mark(req, "ORDER_VALIDATED", "INVALID_ORDER");
-      return res.status(400).json({ error: "Invalid quantity" });
-    }
-    const product = catalog.products.find((row) => row.sku === sku);
-    if (!product || product.active === false) {
-      if (key) delete db().orderIdempotency[key];
-      mark(req, "ORDER_VALIDATED", "PRODUCT_NOT_FOUND");
-      return res.status(404).json({ error: `Product not found: ${sku}` });
-    }
-    if (freeOf(sku) < qty) {
-      if (key) delete db().orderIdempotency[key];
-      mark(req, "ORDER_VALIDATED", "INSUFFICIENT_STOCK");
-      return res.status(409).json({ error: `Insufficient stock for ${sku}` });
-    }
-    claimed.set(sku, (claimed.get(sku) || 0) + qty);
-    const brand = String(product.brand || "").trim();
-    const flavor = String(product.name || "").trim();
-    const sent = item.variant ? String(item.variant).trim().slice(0, 120) : "";
-    const variant = sent && sent.localeCompare(flavor, "ru", { sensitivity: "accent" }) !== 0 && sent.localeCompare(brand, "ru", { sensitivity: "accent" }) !== 0 ? sent : "";
-    normalized.push({
-      productId: sku,
-      quantity: qty,
-      price: Number(product.price),
-      name: flavor,
-      brand,
-      category: product.category,
-      variant,
-    });
-  }
+});
 
-  const priced = priceOrder(normalized, shelfPrices, String(req.body?.promoCode || "").slice(0, 64), req.user, db().promos);
-  const deal = setDealPrice(req.body?.setOffer, normalized);
-  if (priced.ok && deal) {
-    const setCharged = Math.round((priced.total - deal.otherSheet) * 100) / 100;
-    if (setCharged > deal.price) {
-      const savings = Math.round((setCharged - deal.price) * 100) / 100;
-      priced.discount = Math.round((priced.discount + savings) * 100) / 100;
-      priced.total = Math.round((priced.total - savings) * 100) / 100;
-    }
+async function createBuffer(req, res, { city, items, promo, setOffer, key, fingerprint }) {
+  const stockRows = req.orderCatalog.products;
+  const result = orderLines(items, setOffer, stockRows, (sku) => partFree(stockRows, sku), {
+    fixtureVariants: req.orderCatalog.source === "fixtures",
+  });
+  if (result.error) {
+    mark(req, "ORDER_VALIDATED", result.error);
+    return res.status(result.status).json({ error: result.error });
   }
-  if (!priced.ok) {
-    if (key) delete db().orderIdempotency[key];
+  const { normalized, claimed } = result;
+  const tiers = req.orderCatalog.source === "sheets" ? shelfPrices : null;
+  const quote = () => priceOrder(normalized, tiers, promo, req.user, db().promos);
+  const expected = req.body?.expectedTotal;
+  const agrees = (priced) => expected === undefined || (typeof expected === "number" && Math.round(expected * 100) === Math.round(priced.total * 100));
+  const rejectPrice = (priced) => {
     mark(req, "ORDER_VALIDATED", priceFailureCode(priced.error));
     return res.status(400).json({ error: priced.error });
-  }
-  mark(req, "ORDER_VALIDATED", "ok");
-  if (priced.usedDeferred > 0) req.user.deferred_discount = 0;
+  };
+  const changedPrice = (priced) => res.status(409).json({ error: "PRICE_CHANGED", totalAmount: priced.total });
+  const initial = quote();
+  if (!initial.ok) return rejectPrice(initial);
+  if (!agrees(initial)) return changedPrice(initial);
 
   let displayNumber;
   try {
     displayNumber = await claimDisplayNumber();
   } catch (error) {
-    if (key) delete db().orderIdempotency[key];
     console.error("Display number failed:", error?.code || error?.message || "error");
     mark(req, "ORDER_VALIDATED", "DISPLAY_NUMBER_FAILED");
     return res.status(500).json({ error: "Order was not saved" });
   }
-  const orderId = `ORD-${Date.now().toString(36).toUpperCase()}`;
+  if ([...claimed].some(([sku, quantity]) => partFree(stockRows, sku) < quantity)) {
+    mark(req, "ORDER_VALIDATED", "INSUFFICIENT_STOCK");
+    return res.status(409).json({ error: "INSUFFICIENT_STOCK" });
+  }
+  const priced = quote();
+  if (!priced.ok) return rejectPrice(priced);
+  if (!agrees(priced)) return changedPrice(priced);
+  mark(req, "ORDER_VALIDATED", "ok");
+  if (priced.usedDeferred > 0) req.user.deferred_discount = 0;
+  const orderId = `ORD-${crypto.randomUUID().toUpperCase()}`;
   const order = {
     id: orderId,
     display_number: displayNumber,
     user_id: req.user.tg_id,
     username: publicUsername(req.user.username),
     city,
+    checkout_source: req.orderCatalog.source,
     status: "buffer",
     total_amount: priced.total,
     subtotal_amount: priced.subtotal,
@@ -1348,18 +1338,19 @@ app.post("/api/order/create", beginOrderTrace, refuseEphemeralOrders, requireAut
     status: "buffer",
     expiresAt: order.expires_at,
   };
-  if (key) db().orderIdempotency[key] = { payload, expiresAt: Date.now() + 10 * 60 * 1000 };
+  if (key) db().orderIdempotency[key] = { payload, fingerprint, expiresAt: Date.parse(order.expires_at) };
   try {
     await persist();
   } catch (error) {
     console.error("Order persist failed:", error?.code || error?.message || "error");
     dropUnsavedOrder(orderId, key);
+    if (priced.usedDeferred > 0) req.user.deferred_discount = money(Number(req.user.deferred_discount || 0) + priced.usedDeferred);
     mark(req, "ORDER_PERSISTED", "PERSIST_FAILED");
     return res.status(500).json({ error: "Order was not saved" });
   }
   mark(req, "ORDER_PERSISTED", "ok");
   res.json(payload);
-});
+}
 
 function dropUnsavedOrder(orderId, key) {
   delete db().orders[orderId];
@@ -1387,24 +1378,6 @@ app.post("/api/order/confirm", beginOrderTrace, refuseEphemeralOrders, requireAu
     mark(req, "ORDER_VALIDATED", "INVALID_DELIVERY");
     return res.status(400).json({ error: "Invalid delivery method" });
   }
-  let catalog;
-  try {
-    catalog = await shopCatalog();
-  } catch (error) {
-    const failure = sheetsFailure(error);
-    mark(req, "ORDER_VALIDATED", failure.body.error);
-    return res.status(failure.status).json(failure.body);
-  }
-  const courier = catalog.couriers.find((item) => item.active && item.courier_id === String(req.body?.courier_id || ""));
-  if (!courier) {
-    mark(req, "ORDER_VALIDATED", "NO_COURIER");
-    return res.status(400).json({ error: "Выберите курьера" });
-  }
-  const time = String(req.body?.delivery_time || "");
-  if (!slots(courier).includes(time)) {
-    mark(req, "ORDER_VALIDATED", "NO_SLOT");
-    return res.status(400).json({ error: "Выберите время" });
-  }
   const data = {
     ...(req.body?.courierData || {}),
     user: {
@@ -1413,19 +1386,17 @@ app.post("/api/order/confirm", beginOrderTrace, refuseEphemeralOrders, requireAu
       name: [req.user.first_name, req.user.last_name].filter(Boolean).join(" ").trim(),
     },
   };
-  const typed = String(data.address || "").trim().slice(0, 300);
-  const place = method === "pickup" && courier.meeting_place ? courier.meeting_place : typed;
   const next = {
     method,
-    courier: courier.courier_id,
-    date: String(req.body?.delivery_date || "").slice(0, 32),
-    time,
-    place,
+    courier: typeof req.body?.courier_id === "string" ? req.body.courier_id : "",
+    date: typeof req.body?.delivery_date === "string" ? req.body.delivery_date : "",
+    time: typeof req.body?.delivery_time === "string" ? req.body.delivery_time : "",
+    place: String(data.address || "").trim().slice(0, 300),
     comment: String(data.comment || "").trim().slice(0, 500),
   };
   let result;
   try {
-    result = await withOrderLock(order.id, () => applyConfirm(order, next, data, courier, req.orderTraceId));
+    result = await withOrderLock(order.id, () => applyConfirm(order, next, data, req.orderTraceId));
   } catch (error) {
     const status = Number(error.status || 500);
     mark(req, "ORDER_VALIDATED", status === 409 ? "CONFIRM_CONFLICT" : status === 400 ? "CONFIRM_REJECTED" : "CONFIRM_FAILED");
@@ -1448,50 +1419,34 @@ app.post("/api/order/payment", refuseEphemeralOrders, requireAuth, (req, res) =>
   const order = own(db().orders, orderId);
   if (!order) return res.status(404).json({ error: "Order not found" });
   if (order.user_id !== req.user.tg_id) return res.status(403).json({ error: "Forbidden" });
+  const current = normalizeStatus(order.status);
+  if (current === "delivered" || current === "cancelled") {
+    const payload = { success: true, status: current, finalAmount: order.final_amount, bonusApplied: order.bonus_applied || 0, paymentMethod: order.payment_method };
+    return res.json(payload);
+  }
   const paymentKey = `${req.user.tg_id}:${orderId}`;
   const cached = own(db().paymentIdempotency, paymentKey);
   if (cached && cached.expiresAt > Date.now()) return res.json(cached.payload);
   if (!String(order.delivery_method || "").trim()) return res.status(400).json({ error: "Order must be confirmed before payment" });
   const method = String(req.body?.paymentMethod || "").trim();
   if (method !== "cash" && method !== "card") return res.status(400).json({ error: "Payment method is required" });
-  const current = normalizeStatus(order.status);
-  if (current === "delivered" || current === "cancelled") {
-    const payload = { success: true, status: current, finalAmount: order.final_amount, bonusApplied: order.bonus_applied || 0, paymentMethod: order.payment_method };
-    return res.json(payload);
-  }
   if (order.payment_method) {
     const payload = { success: true, status: normalizeStatus(order.status), finalAmount: order.final_amount, bonusApplied: order.bonus_applied || 0, paymentMethod: order.payment_method };
     db().paymentIdempotency[paymentKey] = { payload, expiresAt: Date.now() + 5 * 60 * 1000 };
     persist();
     return res.json(payload);
   }
-  if (current === "buffer") order.status = "pending";
   const want = Number(req.body?.bonusApplied || 0);
   if (!Number.isFinite(want) || want < 0) return res.status(400).json({ error: "Invalid bonusApplied" });
+  if (current === "buffer") order.status = "pending";
   const balance = Number(req.user.bonus_balance || 0);
-  const bonusUsed = Math.min(balance, want, Number(order.total_amount) * 0.5);
+  const total = Number(order.total_amount);
+  const bonusUsed = Math.max(0, Math.min(money(balance), money(want), Math.floor(Math.round(total * 100) / 2) / 100));
   if (bonusUsed > 0) req.user.bonus_balance = money(balance - bonusUsed);
-  const paid = money(Number(order.total_amount) - bonusUsed);
+  const paid = money(total - bonusUsed);
   order.payment_method = method;
-  order.bonus_applied = money(bonusUsed);
+  order.bonus_applied = bonusUsed;
   order.final_amount = paid;
-  const earn = CASHBACK_PERCENT > 0 ? money(paid * CASHBACK_PERCENT / 100) : 0;
-  order.cashback_earned = earn;
-  if (earn > 0) req.user.bonus_balance = money(Number(req.user.bonus_balance || 0) + earn);
-  const referredBy = String(req.user.referred_by || "");
-  if (referredBy && !req.user.first_paid_order_at) {
-    req.user.first_paid_order_at = new Date().toISOString();
-    const referrer = own(db().users, referredBy);
-    let referralAmount = 0;
-    if (referrer) {
-      referrer.referral_conversions = Number(referrer.referral_conversions || 0) + 1;
-      if (REFERRAL_REQUIRED > 0 && referrer.referral_conversions % REFERRAL_REQUIRED === 0) {
-        referralAmount = REFERRAL_BONUS;
-        referrer.bonus_balance = money(Number(referrer.bonus_balance || 0) + REFERRAL_BONUS);
-      }
-    }
-    order.referral_bonus = { tgId: referredBy, amount: referralAmount, conversions: 1, first: true };
-  }
   releaseReservations(order.id);
   upsertOrderRow({
     order_id: order.id,
@@ -1580,13 +1535,7 @@ async function applyCourierStatus(user, orderId, next, reason) {
       return { ok: true, status: "cancelled" };
     }
     if (status === "delivered") {
-      if (!order.cash_at) {
-        const expected = Math.round(Number(order.total_amount) * 100) / 100;
-        order.cash_received = expected;
-        order.cash_delta = 0;
-        order.cash_by = String(user.tg_id);
-        order.cash_at = new Date().toISOString();
-      }
+      if (!order.cash_at) order.cash_confirmed = false;
       order.delivered_at = order.cash_at || new Date().toISOString();
     }
     order.status = status;
@@ -1623,7 +1572,8 @@ async function applyCourierCash(user, orderId, received) {
   }
   return withOrderLock(order.id, () => {
     const current = normalizeStatus(order.status);
-    if (!["pending", "assigned", "picked_up"].includes(current) || order.cash_at) {
+    if (!["pending", "assigned", "picked_up"].includes(current) || order.cash_at
+      || db().stockMoves.some((move) => move.id === `return:${order.id}`)) {
       const error = new Error("Заказ уже завершён");
       error.status = 400;
       throw error;
@@ -1632,8 +1582,10 @@ async function applyCourierCash(user, orderId, received) {
     order.cash_delta = Math.round((amount - expected) * 100) / 100;
     order.cash_by = String(user.tg_id);
     order.cash_at = new Date().toISOString();
+    order.cash_confirmed = true;
     order.status = "delivered";
     order.delivered_at = order.cash_at;
+    settleCashBonuses(order);
     upsertOrderRow({
       order_id: order.id,
       status: "delivered",
@@ -1693,7 +1645,10 @@ app.post("/api/admin/orders/status", requireAuth, async (req, res) => {
   }
   order.status = next;
   order.courier_id = previousCourier;
-  if (next === "delivered") order.delivered_at = new Date().toISOString();
+  if (next === "delivered") {
+    if (!order.cash_at) order.cash_confirmed = false;
+    order.delivered_at = new Date().toISOString();
+  }
   upsertOrderRow({ order_id: order.id, status: next, courier_id: previousCourier, delivered_at: order.delivered_at || "", cancelled_at: order.cancelled_at || "" });
   res.json({ ok: true, status: next, courier_id: order.courier_id });
 });
@@ -1783,10 +1738,10 @@ function botContext() {
     async relayToCourier(user, orderId, text) {
       const order = own(db().orders, orderId);
       if (!order || order.user_id !== String(user?.tg_id || "")) return { ok: false };
-      if (!["pending", "assigned", "picked_up"].includes(normalizeStatus(order.status))) return { ok: false, closed: true };
+      if (!canSendOrderNotice(order)) return { ok: false, closed: true };
       const courier = await courierRecord(order.courier_id);
       const body = String(text || "").trim().slice(0, 500);
-      if (!courier || !body) return { ok: false };
+      if (!courier || !body || !canSendOrderNotice(order)) return { ok: false };
       const html = (value) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       const notice = enqueueNotice({
         recipient: /^\d+$/.test(String(courier.tg_id || "")) ? String(courier.tg_id) : "",
@@ -2000,18 +1955,28 @@ function startReservationCleanup() {
   reservationTimer.unref?.();
 }
 
-function courierRecord(courierId) {
+async function courierRecord(courierId) {
   const id = String(courierId || "");
   if (!id) return null;
-  if (useLocalCatalog()) return workbook().couriers.find((item) => item.courier_id === id && item.active) || null;
-  return readHamburgSources()
-    .then((data) => (data.couriers || []).find((item) => item.courier_id === id && item.active) || workbook().couriers.find((item) => item.courier_id === id && item.active) || null)
-    .catch(() => workbook().couriers.find((item) => item.courier_id === id && item.active) || null);
+  try {
+    const catalog = await checkoutCatalog();
+    return catalog?.couriers.find((item) => item.courier_id === id && item.active) || null;
+  } catch {
+    return null;
+  }
+}
+
+function storedNoticeKind(item) {
+  const prefix = String(item.id || "").split(":")[0];
+  return prefix === "courier" || prefix === "relay" || prefix === "support" ? prefix : String(item.kind || "");
 }
 
 async function sendStoredNotice(item) {
   const token = String(process.env.TELEGRAM_BOT_TOKEN || "");
-  const kind = String(item.kind || String(item.id || "").split(":")[0]);
+  const kind = storedNoticeKind(item);
+  if ((kind === "courier" || kind === "relay") && !canSendOrderNotice(own(db().orders, String(item.order_id || "").split(":")[0]))) {
+    return { ok: false, code: "ORDERS_UNAVAILABLE" };
+  }
   const orderKey = kind === "courier" && /^[A-Za-z0-9_-]{1,40}$/.test(String(item.order_id || "")) ? String(item.order_id) : "";
   const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
@@ -2036,16 +2001,24 @@ const noticeRetryLog = new Map();
 async function retryOpenNotices() {
   if (!process.env.TELEGRAM_BOT_TOKEN) return;
   clearHamburgCache();
-  courierTgCache = { at: 0, value: courierTgCache.value };
   const pending = db().notices.filter((notice) => !notice.sent && notice.status !== "sent" && Number(notice.attempts || 0) < 5 && !(notice.status === "blocked" && telegramTestMode()));
   for (const notice of pending) {
     const orderId = String(notice.order_id || "").split(":")[0];
     const order = orderId ? own(db().orders, orderId) : null;
-    if (order && (notice.kind === "courier" || String(notice.id || "").startsWith("courier:"))) {
+    const kind = storedNoticeKind(notice);
+    if (kind !== "courier" && kind !== "relay" && kind !== "support") continue;
+    if (kind === "courier" || kind === "relay") {
+      if (!canSendOrderNotice(order) || (kind === "courier" && order.telegram_sent)) continue;
       const courier = await courierRecord(order.courier_id);
-      bindNoticeRecipient(notice, courier?.tg_id);
+      if (tgPresence(courier?.tg_id) !== "present" || !canSendOrderNotice(order)) continue;
+      bindNoticeRecipient(notice, courier.tg_id);
     }
     await trySendNotice(notice, sendStoredNotice);
+    if (kind === "courier" && notice.sent) {
+      order.telegram_sent = true;
+      order.courier_notified_at ||= new Date().toISOString();
+      persist();
+    }
     const code = notice.sent ? "SENT" : (notice.last_error || notice.status || "HELD");
     const seen = `${code}:${notice.telegram_message_id || 0}`;
     if (noticeRetryLog.get(notice.id) !== seen) {
@@ -2111,4 +2084,4 @@ else boot().catch((error) => {
   process.exit(1);
 });
 
-export { app, expireReservations, resumeStockMoves };
+export { app, expireReservations, resumeStockMoves, retryOpenNotices };

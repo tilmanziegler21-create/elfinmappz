@@ -3,6 +3,10 @@ import { tmpdir } from "os";
 import path from "path";
 
 process.env.NODE_ENV = "test";
+process.env.ORDER_FIXTURES = "1";
+process.env.ENABLE_LIVE_ORDERS = "1";
+process.env.ORDER_FIXTURE_NOW = "2026-10-15T08:00:00Z";
+process.env.TELEGRAM_BOT_TOKEN = "";
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "elfin-"));
 process.env.JWT_SECRET = "test-secret";
 process.env.ALLOW_DEV_AUTH = "1";

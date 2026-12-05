@@ -5,6 +5,9 @@ import { spawnSync } from "child_process";
 import { fileURLToPath } from "url";
 
 process.env.NODE_ENV = "test";
+process.env.ORDER_FIXTURES = "1";
+process.env.ENABLE_LIVE_ORDERS = "1";
+process.env.ORDER_FIXTURE_NOW = "2026-10-15T08:00:00Z";
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "elfin-fix-"));
 process.env.JWT_SECRET = "test-secret";
 process.env.ALLOW_DEV_AUTH = "1";
@@ -270,7 +273,7 @@ await call("/api/courier/orders/status", {
   token: frost.data.token,
   body: { city: "one", orderId: bonusOrder.data.orderId, status: "cancelled", reason: "Откат бонусов" },
 });
-record("bonus", "Отмена откатывает списанные бонусы, кэшбэк и реферальное начисление", paid.data.bonusApplied === 4.45 && paid.data.finalAmount === 4.45 && afterPay === 36 && afterReferral === 20 && conversions === 2 && buyer.bonus_balance === 40 && referrer.bonus_balance === 0 && referrer.referral_conversions === 1 && buyer.first_paid_order_at === "" && courierUser.bonus_balance === 0, `оплата бонус ${paid.data.bonusApplied}, баланс ${afterPay}→${buyer.bonus_balance}, реферер ${afterReferral}→${referrer.bonus_balance}`);
+record("bonus", "Выбор способа оплаты только списывает бонусы, отмена их возвращает", paid.data.bonusApplied === 4.45 && paid.data.finalAmount === 4.45 && afterPay === 35.55 && afterReferral === 0 && conversions === 1 && buyer.bonus_balance === 40 && referrer.bonus_balance === 0 && referrer.referral_conversions === 1 && buyer.first_paid_order_at === "" && courierUser.bonus_balance === 0, `оплата бонус ${paid.data.bonusApplied}, баланс ${afterPay}→${buyer.bonus_balance}, реферер ${afterReferral}→${referrer.bonus_balance}`);
 
 const chain = await call("/api/order/create", {
   method: "POST",

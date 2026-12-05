@@ -16,14 +16,16 @@ function startServer(dir, port) {
   const child = spawn(process.execPath, ["server/index.js"], {
     cwd: process.cwd(),
     env: {
-      ...process.env,
       NODE_ENV: "development",
       DATA_DIR: dir,
       PORT: String(port),
       JWT_SECRET: "reliability-secret",
       ALLOW_DEV_AUTH: "1",
-      CITY_CODE: "one",
-      CITY_CODES: "one",
+      CITY_CODE: "HH",
+      DEMO_CATALOG: "1",
+      ENABLE_LIVE_ORDERS: "1",
+      ORDER_FIXTURES: "1",
+      ORDER_FIXTURE_NOW: "2026-10-15T08:00:00Z",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -93,14 +95,14 @@ try {
     method: "POST",
     token,
     headers: { "Idempotency-Key": "restart-key" },
-    body: { city: "one", items: [{ productId: "sapphire:10", quantity: 1, variant: "10 мл", price: 0.01, totalAmount: 0.01 }] },
+    body: { city: "HH", items: [{ productId: "sapphire:10", quantity: 1, variant: "10 мл", price: 0.01, totalAmount: 0.01 }] },
   });
   await call(restartPort, "/api/order/confirm", {
     method: "POST",
     token,
     body: {
       orderId: created.data.orderId,
-      city: "one",
+      city: "HH",
       deliveryMethod: "courier",
       courier_id: "courier-north",
       delivery_date: "2026-10-15",
@@ -113,7 +115,7 @@ try {
   await call(restartPort, "/api/order/payment", {
     method: "POST",
     token,
-    body: { orderId: created.data.orderId, city: "one", paymentMethod: "cash", bonusApplied: 0, totalAmount: 1 },
+    body: { orderId: created.data.orderId, city: "HH", paymentMethod: "cash", bonusApplied: 0, totalAmount: 1 },
   });
 } finally {
   const exitCode = await stopServer(restart);
@@ -131,7 +133,7 @@ try {
   await waitReady(restartPort);
   const token = await auth(restartPort, "123456789");
   const north = await auth(restartPort, "100000001");
-  const history = await call(restartPort, "/api/order/history?city=one", { token });
+  const history = await call(restartPort, "/api/order/history?city=HH", { token });
   const again = history.data.orders?.find((item) => item.orderId === savedOrder.id);
   record("restart-read", "После перезапуска заказ на месте", again?.status === "pending" && again?.courierId === "courier-north" && again?.totalAmount === 11, JSON.stringify(again));
   const sheetAfter = JSON.parse(readFileSync(path.join(restartDir, "workbook.json"), "utf8"));
@@ -139,12 +141,12 @@ try {
   const delivered = await call(restartPort, "/api/courier/orders/status", {
     method: "POST",
     token: north,
-    body: { city: "one", orderId: savedOrder.id, status: "delivered" },
+    body: { city: "HH", orderId: savedOrder.id, status: "delivered" },
   });
   const deliveredAgain = await call(restartPort, "/api/courier/orders/status", {
     method: "POST",
     token: north,
-    body: { city: "one", orderId: savedOrder.id, status: "delivered" },
+    body: { city: "HH", orderId: savedOrder.id, status: "delivered" },
   });
   const stockAfterDeliver = JSON.parse(readFileSync(path.join(restartDir, "workbook.json"), "utf8")).products.find((item) => item.sku === "sapphire:10").stock;
   record("deliver-repeat", "Повторное «Выдал» не списывает склад", delivered.status === 200 && deliveredAgain.status === 400 && stockAfterDeliver === 4, `первый ${delivered.status}, повтор ${deliveredAgain.status}, склад ${stockAfterDeliver}`);
@@ -153,6 +155,10 @@ try {
 }
 
 process.env.NODE_ENV = "test";
+process.env.ORDER_FIXTURES = "1";
+process.env.ENABLE_LIVE_ORDERS = "1";
+process.env.ORDER_FIXTURE_NOW = "2026-10-15T08:00:00Z";
+process.env.TELEGRAM_BOT_TOKEN = "";
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "elfin-life-"));
 process.env.JWT_SECRET = "reliability-secret";
 process.env.ALLOW_DEV_AUTH = "1";
@@ -183,7 +189,7 @@ try {
     method: "POST",
     token: customer,
     headers: { "Idempotency-Key": "one-order" },
-    body: { city: "one", items: [{ productId: "frost:10", quantity: 2, variant: "10 мл" }] },
+    body: { city: "one", items: [{ productId: "frost:10", quantity: 2, variant: "10 мл", price: 1 }] },
   });
   const orderCount = Object.keys(db().orders).length;
   record("create-one", "Один ключ создаёт один заказ", created.data.orderId && created.data.orderId === duplicate.data.orderId && orderCount === 1, `id ${created.data.orderId}, заказов ${orderCount}`);

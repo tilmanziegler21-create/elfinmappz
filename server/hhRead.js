@@ -28,6 +28,11 @@ export async function readHamburgSources() {
   const expected = sheetTabs().filter((name) => /^(products|LiquidPrices|couriers)_/.test(name));
   const primaryProducts = expected.find((name) => name.startsWith("products_"));
   const titled = await Promise.all(titles.map(async (title) => ({ title, sheet: await readTab(title) })));
+  const warehouseSheet = titled.find((item) => item.title === "products_HH")?.sheet;
+  const warehouse = warehouseSheet && hasProductColumns(warehouseSheet.headers)
+    ? normalizeProducts(warehouseSheet, { strictStock: true })
+    : null;
+  const warehouseRejected = new Set(warehouse?.issues.filter((item) => item.level === "error" && item.sku).map((item) => item.sku));
   const productSheets = titled
     .filter((item) => hasProductColumns(item.sheet.headers))
     .sort((a, b) => Number(b.title === primaryProducts) - Number(a.title === primaryProducts))
@@ -77,6 +82,7 @@ export async function readHamburgSources() {
   const inactive = activeIndex < 0 ? 0 : couriersSheet.rows.filter((row) => ["false", "0", "no", "n", "нет"].includes(String(row[activeIndex] ?? "").trim().toLowerCase())).length;
   const data = {
     products: kept,
+    warehouseProducts: warehouse?.products.filter((item) => item.active && item.sku && !warehouseRejected.has(item.sku)) ?? null,
     prices,
     couriers: keptCouriers,
     courierSheet: {

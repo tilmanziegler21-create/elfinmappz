@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import { liquidGroup } from "../shopRules.js";
 import { CountBump } from "./CountBump";
 import { preloadImages } from "./ImagePreloader";
-import { sectionLabel } from "./categoryRules";
+import { isPodCategory, sectionLabel } from "./categoryRules";
 import { ProductFloatStage } from "./ProductFloatStage";
-import { lineTitle } from "./catalogLine";
-import { mediaByBrand, mediaBySku, mediaFor } from "./productMedia";
+import { mediaBySku, mediaFor } from "./productMedia";
 import { VariantBottomSheet } from "./VariantBottomSheet";
 import { addPulse, liteMotion, productTap } from "./productMotion";
 import {
@@ -14,12 +14,14 @@ import {
   cartEntries,
   findProduct,
   lineUnit,
+  needsLiquidQuote,
   quantityOffer,
   lineKey,
   stockLine,
   products,
   type Variant,
 } from "./products";
+import { physicalCart } from "./setBundle";
 import { tapSpring } from "./motion";
 import { readSaved, SAVED_EVENT, writeSaved } from "./saved";
 import { moneyLocale, useI18n } from "./i18n";
@@ -112,20 +114,27 @@ export function ProductScreen({
 
   const current = product;
   const variant = current.variants.find((item) => item.id === variantId) ?? null;
-  const flavorChoice = current.variants.some((item) => item.label !== "—" && !/\d+\s*мл/i.test(item.label))
+  const cartridge = current.category.trim().toLowerCase() === "cartridge";
+  const hardware = isPodCategory(current.category) || cartridge;
+  const flavorChoice = !hardware && current.variants.some((item) => item.label !== "—" && !/\d+\s*мл/i.test(item.label))
     && !current.variants.some((item) => /\d+\s*мл/i.test(item.label));
-  const media = (variant ? mediaBySku(variant.id) : null) ?? mediaFor(current.id) ?? mediaBySku(current.id) ?? mediaByBrand(lineTitle(current));
+  const demo = products.includes(current);
+  const picturedVariant = variant ?? (current.variants.length === 1 ? current.variants[0] : null);
+  const media = demo ? mediaFor(current.id) : picturedVariant ? mediaBySku(picturedVariant.id, picturedVariant.label) : null;
   const setNo = setNumberOf(current);
-  const heroImage = setNo ? setShot(setNo, theme) : (media?.image ?? current.heroImage);
-  const preset = media?.scene ?? (current.id === "elfliq-watermelon" ? "liquid-float" as const : undefined);
-  const accent = media?.accent ?? (current.id === "elfliq-watermelon" ? "melon" as const : undefined);
-  const inCart = variant ? cart[lineKey(product.id, variant.id)] ?? 0 : 0;
+  const heroImage = setNo ? setShot(setNo, theme) : media?.image;
+  const preset = media?.scene;
+  const accent = media?.accent;
+  const variantLabel = picturedVariant?.label ?? "—";
+  const categoryLabel = cartridge ? t("home.catCartridges") : sectionTitle(sectionLabel(current.category), t);
+  const inCart = variant ? physicalCart(cart)[lineKey(product.id, variant.id)] ?? 0 : 0;
   const remaining = variant ? Math.max(0, variant.stock - inCart) : 0;
   const blocked = !variant || variant.availability === "out" || remaining <= 0;
-  const bucket = current.category.trim().toLowerCase();
-  const bucketInCart = cartEntries(cart).reduce((sum, line) => sum + (line.product.category.trim().toLowerCase() === bucket ? line.qty : 0), 0);
-  const total = variant ? lineUnit(current.category, variant.price, bucketInCart + qty) * qty : 0;
-  const offer = current.preview ? null : quantityOffer(current.category);
+  const bucket = liquidGroup(current.category, current.brand);
+  const bucketInCart = bucket ? cartEntries(cart).reduce((sum, line) => sum + (liquidGroup(line.category, line.product.brand) === bucket ? line.qty : 0), 0) : 0;
+  const quote = needsLiquidQuote(current.category, bucketInCart + qty, current.brand);
+  const total = variant ? Math.round(lineUnit(current.category, variant.price, bucketInCart + qty, current.brand) * 100) * qty / 100 : 0;
+  const offer = current.preview ? null : quantityOffer(current.category, variant?.price, current.brand);
   const pricedSteps = offer?.steps.filter((step) => !step.talk) ?? [];
   const activeQty = pricedSteps.reduce((mark, step) => (bucketInCart + qty >= step.qty ? step.qty : mark), pricedSteps[0]?.qty ?? 0);
   const full = offer ? offer.base * qty : total;
@@ -147,7 +156,7 @@ export function ProductScreen({
 
   return (
     <div className="product-page">
-      <ProductBar category={sectionTitle(sectionLabel(current.category), t)} cartCount={cartTotal(cart)} onBack={leave} onCart={onCart} />
+      <ProductBar category={categoryLabel} cartCount={cartTotal(cart)} onBack={leave} onCart={onCart} />
       <div className="product-scroll">
         <motion.div
           className="hero-scene"
@@ -161,19 +170,23 @@ export function ProductScreen({
           <span className="hero-gem hero-gem-a" />
           <span className="hero-gem hero-gem-b" />
           <ProductFloatStage
+              key={heroImage ?? "no-photo"}
               image={heroImage}
-              label={current.name}
+              label={!demo && picturedVariant ? `${current.name} · ${picturedVariant.label}` : current.name}
               frameKey={current.id}
               lite={lite}
               preset={preset}
               accent={accent}
             >
-              <ProductMark category={current.category} frame={0} />
+              <span className="mark-fallback">
+                <ProductMark category={current.category} frame={0} />
+                <span className="mark-note">{t("home.noPhoto")}</span>
+              </span>
             </ProductFloatStage>
         </motion.div>
 
         <div className="product-copy">
-          <p className="product-kicker">{setNo ? t(`set.${setNo}.line`) : flavorChoice ? (variant?.label ?? current.flavor) : current.flavor}</p>
+          <p className="product-kicker">{setNo ? t(`set.${setNo}.line`) : (hardware || flavorChoice) && variantLabel !== "—" ? variantLabel : current.flavor}</p>
           <div className="product-title-row">
             <h2 className="product-heading">{setNo ? t(`set.${setNo}.title`) : current.name}</h2>
             <button
@@ -233,9 +246,9 @@ export function ProductScreen({
           <p className={current.preview ? "stock" : `stock stock-${remaining <= 0 ? "out" : remaining <= 2 ? "low" : "in"}`}>
             {current.preview ? t("product.sample") : stockLine(t, remaining <= 0 ? "out" : remaining <= 2 ? "low" : "in", remaining)}
           </p>
-          <button type="button" className="variant-trigger" aria-label={flavorChoice ? t("product.chooseFlavor") : t("product.chooseVolume")} onClick={() => setSheet(true)}>
+          <button type="button" className="variant-trigger" aria-label={t(hardware ? "product.chooseVariant" : flavorChoice ? "product.chooseFlavor" : "product.chooseVolume")} onClick={() => setSheet(true)}>
             <span>{setNo ? t(`set.${setNo}.line`) : (variant?.label ?? t("product.choose"))}</span>
-            <strong>{current.preview || !variant ? "—" : euro(variant.price, money)}</strong>
+            <strong>{current.preview || !variant ? "—" : euro(lineUnit(current.category, variant.price, 1, current.brand), money)}</strong>
           </button>
           <h3 className="section-label">{t("product.qty")}</h3>
           <div className="qty">
@@ -256,10 +269,10 @@ export function ProductScreen({
           </div>
           <VariantBottomSheet
             open={sheet}
-            variants={current.variants}
+            variants={current.variants.map((item) => ({ ...item, price: lineUnit(current.category, item.price, 1, current.brand) }))}
             selectedId={variantId}
             hideCommerce={current.preview}
-            kind={flavorChoice ? "вкус" : "объём"}
+            kind={hardware ? "вариант" : flavorChoice ? "вкус" : "объём"}
             onSelect={choose}
             onClose={() => setSheet(false)}
           />
@@ -267,9 +280,15 @@ export function ProductScreen({
 
           <h3 className="section-label">{t("product.specs")}</h3>
           <div className="facts">
-            <div className="fact"><span>{t("product.category")}</span><strong>{sectionTitle(sectionLabel(current.category), t)}</strong></div>
-            <div className="fact"><span>{t("product.flavor")}</span><strong>{setNo ? t(`set.${setNo}.line`) : flavorChoice ? (variant?.label ?? "—") : current.flavor}</strong></div>
-            {flavorChoice ? null : <div className="fact"><span>{t("product.volume")}</span><strong>{variant?.label ?? "—"}</strong></div>}
+            <div className="fact"><span>{t("product.category")}</span><strong>{categoryLabel}</strong></div>
+            {hardware ? (
+              <div className="fact"><span>{t("product.variant")}</span><strong>{variantLabel}</strong></div>
+            ) : (
+              <>
+                <div className="fact"><span>{t("product.flavor")}</span><strong>{setNo ? t(`set.${setNo}.line`) : flavorChoice ? variantLabel : current.flavor}</strong></div>
+                {flavorChoice ? null : <div className="fact"><span>{t("product.volume")}</span><strong>{variantLabel}</strong></div>}
+              </>
+            )}
           </div>
 
         </div>
@@ -285,8 +304,8 @@ export function ProductScreen({
           transition={note === "added" ? addPulse : tapSpring}
           onClick={add}
         >
-          <span>{note === "added" ? t("product.added") : current.preview ? t("product.noPrice") : blocked ? t("product.out") : t("product.buy", { sum: euro(total, money) })}</span>
-          {note !== "added" && save > 0 ? <em className="buy-save">{t("product.qtySave", { sum: euro(save, money) })}</em> : null}
+          <span>{note === "added" ? t("product.added") : current.preview ? t("product.noPrice") : blocked ? t("product.out") : t("product.buy", { sum: quote ? t("product.qtyTalk") : euro(total, money) })}</span>
+          {note !== "added" && !quote && save > 0 ? <em className="buy-save">{t("product.qtySave", { sum: euro(save, money) })}</em> : null}
         </motion.button>
         <p className="product-note" role="status">{note === "added" ? t("product.addedNote") : note === "limit" ? t("product.limit") : note === "out" ? t("product.out") : ""}</p>
       </div>

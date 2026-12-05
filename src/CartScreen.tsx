@@ -8,7 +8,7 @@ import { priceCart, euro } from "./products";
 import { favoriteExit } from "./productMotion";
 import { cardItem, cardList, ease, tapSpring } from "./motion";
 import { moneyLocale, useI18n } from "./i18n";
-import { bundleOffer } from "./setBundle";
+import { physicalCart } from "./setBundle";
 import { setNumberOf, setShot } from "./setCopy";
 import { useTheme } from "./theme";
 
@@ -37,19 +37,18 @@ export function CartScreen({
   const money = moneyLocale(lang);
   const priced = priceCart(cart);
   const lines = priced.lines;
-  const bundle = bundleOffer(cart);
-  const extras = bundle ? lines.filter((line) => !bundle.lines[line.key]) : lines;
-  const positions = bundle ? 1 + extras.length : lines.length;
-  const units = (bundle ? 1 : 0) + extras.reduce((sum, line) => sum + line.qty, 0);
-  const total = priced.total;
+  const positions = priced.bundles.length + lines.length;
+  const units = priced.bundles.length + lines.reduce((sum, line) => sum + line.qty, 0);
+  const stockUsed = physicalCart(cart);
+  const total = priced.requiresQuote ? t("product.qtyTalk") : euro(priced.total, money);
   const [undo, setUndo] = useState<{ lines: { key: string; qty: number }[] } | null>(null);
-  const [revealEmpty, setRevealEmpty] = useState(lines.length === 0);
-  const previousCount = useRef(lines.length);
+  const [revealEmpty, setRevealEmpty] = useState(positions === 0);
+  const previousCount = useRef(positions);
   const lock = useRef(new Set<string>());
 
   useEffect(() => {
-    if (lines.length > 0) {
-      previousCount.current = lines.length;
+    if (positions > 0) {
+      previousCount.current = positions;
       setRevealEmpty(false);
       return;
     }
@@ -57,7 +56,7 @@ export function CartScreen({
     previousCount.current = 0;
     const id = window.setTimeout(() => setRevealEmpty(true), delay);
     return () => window.clearTimeout(id);
-  }, [lines.length, reduce]);
+  }, [positions, reduce]);
 
   useEffect(() => {
     if (!undo) return;
@@ -72,20 +71,10 @@ export function CartScreen({
     if (lock.current.has(key)) return;
     const qty = cart[key] ?? 0;
     if (qty < 1) return;
+    for (const previous of undo?.lines ?? []) lock.current.delete(previous.key);
     lock.current.add(key);
     onRemove(key);
     setUndo({ lines: [{ key, qty }] });
-  }
-
-  function removeBundle() {
-    if (!bundle) return;
-    const saved = Object.entries(bundle.lines).flatMap(([key, qty]) => {
-      if (lock.current.has(key) || qty < 1) return [];
-      lock.current.add(key);
-      onRemove(key);
-      return [{ key, qty }];
-    });
-    if (saved.length) setUndo({ lines: saved });
   }
 
   function restore() {
@@ -99,7 +88,7 @@ export function CartScreen({
 
   return (
     <div className="cart-page">
-      {lines.length === 0 && revealEmpty ? (
+      {positions === 0 && revealEmpty ? (
         <EmptyState
           variant="cart"
           title={t("cart.empty")}
@@ -107,7 +96,7 @@ export function CartScreen({
           primaryAction={{ label: t("cart.toCatalog"), onClick: onCatalog }}
           secondaryAction={undo ? { label: t("cart.restore"), onClick: restore } : undefined}
         />
-      ) : lines.length > 0 || !revealEmpty ? (
+      ) : positions > 0 || !revealEmpty ? (
         <motion.div
           className="cart-list"
           variants={cardList}
@@ -116,17 +105,17 @@ export function CartScreen({
         >
           {adjusted ? <p className="cart-note">{t("cart.adjusted")}</p> : null}
           <AnimatePresence initial={false}>
-            {bundle ? (
-              <motion.article key={`set-${bundle.offerId}`} className="cart-item" variants={cardItem} exit={reduce ? undefined : favoriteExit} transition={{ duration: 0.28, ease }}>
+            {priced.bundles.map((bundle) => (
+              <motion.article key={bundle.key} className="cart-item" variants={cardItem} exit={reduce ? undefined : favoriteExit} transition={{ duration: 0.28, ease }}>
                 <button type="button" className="cart-open" onClick={() => onCatalog()}>
                   <CartThumb src={setShot(bundle.offerId, theme)} kind="set" />
                   <span className="cart-copy">
                     <span className="cart-brand">{t(`set.${bundle.offerId}.title`)}</span>
-                    <span className="cart-name">{lines.filter((line) => bundle.lines[line.key]).map((line) => line.qty > 1 ? `${line.variant.label} × ${line.qty}` : line.variant.label).join(", ")}</span>
+                    <span className="cart-name">{bundle.components.map((line) => `${cartTitle(line.product, line.variant)} × ${line.qty}`).join(", ")}</span>
                     <span className="cart-meta">{euro(bundle.price, money)}</span>
                   </span>
                 </button>
-                <motion.button type="button" className="cart-remove" onClick={removeBundle} whileTap={reduce ? undefined : { scale: 0.96 }} transition={tapSpring} aria-label={t("cart.remove", { name: t(`set.${bundle.offerId}.title`), variant: "" })}>×</motion.button>
+                <motion.button type="button" className="cart-remove" onClick={() => remove(bundle.key)} whileTap={reduce ? undefined : { scale: 0.96 }} transition={tapSpring} aria-label={t("cart.remove", { name: t(`set.${bundle.offerId}.title`), variant: "" })}>×</motion.button>
                 <div className="cart-side">
                   <div className="qty">
                     <button type="button" disabled aria-label={t("product.less")}>−</button>
@@ -136,10 +125,11 @@ export function CartScreen({
                   <Amount value={euro(bundle.price, money)} />
                 </div>
               </motion.article>
-            ) : null}
-            {extras.map((line) => {
+            ))}
+            {lines.map((line) => {
               const blocked = line.variant.availability === "out" || line.variant.stock <= 0;
-              const atLimit = line.qty >= line.variant.stock;
+              const atLimit = stockUsed[line.key] >= line.variant.stock;
+              const quote = priced.requiresQuote && line.bucket === "liquids";
               const setNo = setNumberOf(line.product);
               const liquid = Boolean(priceCategory(line.product.category));
               const thumb = setNo ? setShot(setNo, theme) : line.product.catalogImage;
@@ -157,7 +147,7 @@ export function CartScreen({
                       <span className="cart-brand">{setNo ? t(`set.${setNo}.title`) : lineTitle(line.product)}</span>
                       <span className="cart-name" title={setNo ? t(`set.${setNo}.line`) : cartTitle(line.product, line.variant)}>{setNo ? t(`set.${setNo}.line`) : cartDetail(line.product, line.variant)}</span>
                       <span className="cart-meta">
-                        {euro(line.unitPrice, money)}
+                        {quote ? t("product.qtyTalk") : euro(line.unitPrice, money)}
                       </span>
                     </span>
                   </button>
@@ -202,7 +192,7 @@ export function CartScreen({
                         +
                       </motion.button>
                     </div>
-                    <Amount value={euro(line.total, money)} />
+                    <Amount value={quote ? t("product.qtyTalk") : euro(line.total, money)} />
                   </div>
                 </motion.article>
               );
@@ -211,28 +201,29 @@ export function CartScreen({
         </motion.div>
       ) : null}
 
-      {undo && lines.length > 0 ? (
+      {undo && positions > 0 ? (
         <div className="cart-undo" role="status">
           <span>{t("cart.removed")}</span>
           <button type="button" onClick={restore}>{t("cart.restore")}</button>
         </div>
       ) : null}
 
-      {lines.length > 0 ? (
+      {positions > 0 ? (
         <div className="cart-bar">
           <div className="cart-sum">
             <span>{positions} {positionWord(positions, lang)} · {units} {t("cart.units")}</span>
-            <Amount value={euro(priced.total, money)} />
+            <Amount value={total} />
           </div>
           <div className="cart-sum">
             <span>{t("cart.total")}</span>
-            <Amount value={euro(total, money)} />
+            <Amount value={total} />
           </div>
-          <p className="cart-caption">{t("cart.note")}</p>
+          <p className="cart-caption">{t(priced.requiresQuote ? "product.qtyInfo" : "cart.note")}</p>
           <motion.button
             type="button"
             className="btn btn-primary"
             onClick={onContinue}
+            disabled={priced.requiresQuote}
             whileTap={reduce ? undefined : { scale: 0.96 }}
             transition={tapSpring}
           >

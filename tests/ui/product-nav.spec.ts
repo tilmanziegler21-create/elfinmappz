@@ -69,7 +69,7 @@ test("разные товары с главной открываются по о
 
 test("из каталога товар возвращает поиск, фильтр и прокрутку", async ({ page }) => {
   await openShop(page);
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   await page.getByRole("tab", { name: "Жидкости" }).click();
   const scroll = await page.locator(".body").evaluate((node) => {
     node.scrollTop = 120;

@@ -258,11 +258,11 @@ function legacyPayload() {
 }
 
 function startApi(dir, port) {
-  const child = spawn(process.execPath, ["server/index.js"], {
+  const noExternalFetch = "data:text/javascript,globalThis.fetch=async()=>{throw new Error('External fetch blocked in state test')}";
+  const child = spawn(process.execPath, ["--import", noExternalFetch, "server/index.js"], {
     cwd: process.cwd(),
     env: {
-      ...process.env,
-      NODE_ENV: "production",
+      NODE_ENV: "development",
       DATA_DIR: dir,
       PORT: String(port),
       DATABASE_URL: databaseUrl,
@@ -271,6 +271,9 @@ function startApi(dir, port) {
       TELEGRAM_BOT_USERNAME: "elfin_state_bot",
       CITY_CODE: "HH",
       DEMO_CATALOG: "1",
+      ENABLE_LIVE_ORDERS: "1",
+      ORDER_FIXTURES: "1",
+      ORDER_FIXTURE_NOW: "2026-10-15T08:00:00Z",
       ALLOW_DEV_AUTH: "0",
       ENABLE_LIVE_WRITES: "false",
       SHEETS_READ_ONLY: "true",
@@ -353,15 +356,13 @@ async function runIntegration() {
     child = startApi(dir, port);
     const ready = await waitReady(port, child);
     const log = child.readLog();
-    assert(ready.database === "persistent" && ready.stateSchema === 1, "ready schema");
-    assert(ready.reservations === "array" && ready.orders === "object" && ready.orderIdempotency === "object", "ready field types");
-    assert(ready.reservationCleanup === "ok", "cleanup did not throw");
+    assert(ready.api === "ready" && ready.database === "persistent", "public readiness after boot");
     assert(!log.includes("not iterable") && !log.includes("Cannot read properties of undefined"), "boot has no order TypeError");
     assert(!log.includes("Reservation cleanup error"), "cleanup error is absent");
     assert(log.includes("State migration:") && log.includes("Reservation cleanup: ok"), "migration and cleanup logged");
     assert(log.indexOf("State schema before:") < log.indexOf("Reservation cleanup: ok"), "cleanup starts after load");
-    assert(ready.users === "object", "users kept as object");
     const saved = await mainShape(client);
+    assert(saved.payload.state.schemaVersion === 1, "schema migrated");
     assert(Array.isArray(saved.payload.state.reservations), "stored reservations array");
     assert(saved.payload.state.orders["ORD-LEGACY"]?.status === "pending", "legacy order kept in postgres");
     assert(saved.payload.state.users["424242"]?.status === "user", "legacy user kept");
@@ -508,7 +509,7 @@ async function runIntegration() {
     await stopServer(child);
     child = startApi(dir, port);
     const restarted = await waitReady(port, child);
-    assert(restarted.stateSchema === 1 && restarted.reservationCleanup === "ok", "schema after restart");
+    assert(restarted.api === "ready" && restarted.database === "persistent", "public readiness after restart");
     const restartLog = child.readLog();
     assert(!restartLog.includes("Reservation cleanup error") && restartLog.includes("Reservation cleanup: ok"), "second boot cleanup");
     assert(!restartLog.includes("State migration:"), "second boot does not migrate again");

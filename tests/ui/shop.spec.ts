@@ -12,7 +12,7 @@ async function openShop(page: Page) {
   await page.addInitScript(() => sessionStorage.setItem("elfin-age", "ok"));
   await page.goto("/");
   await expect(page.locator(".splash")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Каталог" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Каталог", exact: true })).toBeVisible();
 }
 
 test("возраст: отказ, возврат и вход", async ({ page }) => {
@@ -29,15 +29,36 @@ test("возраст: отказ, возврат и вход", async ({ page }) 
   await expect(page.getByText("−5%")).toHaveCount(0);
 });
 
-test("условия закрываются фоном и кнопкой", async ({ page }) => {
+test("баннер скидок открывает условия и позволяет вернуться", async ({ page }) => {
   await openShop(page);
-  await page.getByRole("button", { name: "Подробнее об условиях" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page.getByRole("button", { name: "Закрыть условия" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Подробнее об условиях" }).click();
-  await page.getByRole("button", { name: "Закрыть", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const discount = page.locator(".home").getByRole("button", { name: "Скидочная система", exact: true });
+  await discount.click();
+  await expect(page.getByRole("heading", { name: "Статусы и привилегии" })).toBeVisible();
+  await page.locator(".club").getByRole("button", { name: "Назад", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Статусы и привилегии" })).toBeHidden();
+  await page.getByRole("button", { name: "Главная", exact: true }).click();
+  await expect(discount).toBeVisible();
+});
+
+test("баннеры бонусов и рефералов открывают разные экраны и историю баллов", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async () => { throw new Error("Clipboard unavailable"); } },
+  }));
+  await openShop(page);
+  const home = page.locator(".home");
+  const club = page.locator(".club");
+  await home.getByRole("button", { name: "Бонусная система", exact: true }).click();
+  await expect(club.getByText("Баланс", { exact: true })).toBeVisible();
+  await expect(club.getByRole("heading", { name: "Статусы и привилегии" })).toBeVisible();
+  await page.getByRole("button", { name: "Главная", exact: true }).click();
+  await home.getByRole("button", { name: "Пригласи друга", exact: true }).click();
+  await expect(club.getByRole("heading", { name: "Пригласи друга", exact: true })).toBeVisible();
+  await club.getByRole("button", { name: "Скопировать код", exact: true }).click();
+  await expect(club.getByRole("status")).toContainText("Не удалось скопировать код");
+  await club.getByRole("button", { name: /^История баллов/ }).click();
+  await expect(club.getByRole("heading", { name: "История баллов", exact: true })).toBeVisible();
+  await expect(club.getByRole("button", { name: /обменять/i })).toHaveCount(0);
 });
 
 test("карточки главной открывают свои товары", async ({ page }) => {
@@ -53,9 +74,9 @@ test("карточки главной открывают свои товары",
 
 test("бренды жидкостей переключаются и сбрасываются", async ({ page }) => {
   await openShop(page);
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   await page.getByRole("tab", { name: "Жидкости" }).click();
-  for (const brand of ["HQD", "VOZOL", "CHASER", "ELFLIQ"]) {
+  for (const brand of ["HQD", "VOZOL", "CHASER LUX", "CHASER F/P", "ELFLIQ"]) {
     await page.getByRole("tab", { name: brand, exact: true }).click();
     await expect(page.getByRole("tab", { name: brand, exact: true })).toHaveAttribute("aria-selected", "true");
     await page.getByRole("tab", { name: brand, exact: true }).click();
@@ -67,7 +88,7 @@ test("бренды жидкостей переключаются и сбрасы
 
 test("кнопка каталога называется так же, как действует", async ({ page }) => {
   await openShop(page);
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   const open = page.getByRole("button", { name: "Открыть" }).first();
   await expect(open).toBeVisible();
   await open.click();
@@ -99,7 +120,7 @@ test("одна фотография товара не листается", async
   expect(before && after && Math.abs(before.height - after.height)).toBeLessThan(1);
 });
 
-test("фото линейки остаётся при смене вкуса", async ({ page }) => {
+test("смена вкуса показывает только его подтверждённое фото", async ({ page }) => {
   await page.route("**/api/config", async (route) => {
     const response = await route.fetch();
     const json = await response.json();
@@ -110,39 +131,30 @@ test("фото линейки остаётся при смене вкуса", as
     json: {
       source: "sheets",
       products: [
-        { id: "1", sku: "LQ-1", name: "Blackberry Lemon", category: "liquids", brand: "ELFLIQ", price: 18, stock: 6, active: true },
+        { id: "1", sku: "LQ-0027", name: "Watermelon", category: "liquids", brand: "ELFLIQ", price: 18, stock: 6, active: true },
         { id: "2", sku: "LQ-2", name: "Blue Razz Ice", category: "liquids", brand: "ELFLIQ", price: 19, stock: 3, active: true },
-        { id: "3", sku: "CH-1", name: "Turbo Mint", category: "liquids1", brand: "Chaser Lux", price: 20, stock: 4, active: true },
-        { id: "4", sku: "HQ-1", name: "Grapey", category: "liquids", brand: "HQD", price: 17, stock: 2, active: true },
-        { id: "5", sku: "VZ-1", name: "Strawberry Ice", category: "liquids", brand: "VOZOL", price: 21, stock: 5, active: true },
+        { id: "3", sku: "LQ-0090", name: "Turbo Mint", category: "liquids1", brand: "Chaser Lux", price: 20, stock: 4, active: true },
       ],
     },
   }));
   await openShop(page);
-  await expect(page.getByText("Нет фото этого вкуса")).toHaveCount(0);
-  const lines = [
-    [/ELFLIQ/, "/products/elfliq-watermelon.png"],
-    [/CHASER/, "/assets/products/liquids/chaser-lux-turbo-mint.png"],
-    [/HQD/, "/assets/products/liquids/hqd-grapey.png"],
-    [/VOZOL/, "/assets/products/liquids/vozol-strawberry-ice.png"],
-  ] as const;
-  for (const [name, src] of lines) {
-    await page.getByRole("button", { name }).first().click();
-    const image = page.locator(".hero-scene img");
-    await expect(image).toHaveCount(1);
-    await expect(image).toHaveAttribute("src", src);
-    await expect(page.getByText("Нет фото этого вкуса")).toHaveCount(0);
-    await expect(page.getByRole("tablist", { name: "Изображения" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Назад в каталог" }).click();
-  }
-  await page.getByRole("button", { name: /ELFLIQ/ }).first().click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
+  await page.getByRole("heading", { name: "CHASER LUX", exact: true }).click();
+  await expect(page.locator(".hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-lux-turbo-mint.png");
+  await page.getByRole("button", { name: "Назад в каталог" }).click();
+  await page.getByRole("heading", { name: "ELFLIQ", exact: true }).click();
   const image = page.locator(".hero-scene img");
   await page.getByRole("button", { name: "Выбрать вкус" }).click();
-  await page.getByRole("option", { name: /Blue Razz Ice/ }).click();
+  await page.getByRole("option", { name: /Watermelon/ }).click();
   await expect(image).toHaveAttribute("src", "/products/elfliq-watermelon.png");
+  await page.getByRole("button", { name: "Выбрать вкус" }).click();
+  const blueRazz = page.getByRole("option", { name: /Blue Razz Ice/ });
+  await expect(blueRazz).toContainText("18,00");
+  await blueRazz.click();
+  await expect(image).toHaveCount(0);
+  await expect(page.locator(".hero-scene").getByText("Нет фото", { exact: true })).toBeVisible();
   await expect(page.locator(".product-kicker")).toHaveText("Blue Razz Ice");
-  await expect(page.getByText("19,00").first()).toBeVisible();
-  await expect(page.locator(".hero-scene img")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /В корзину/ })).toContainText("18,00");
 });
 
 test("линейки CHASER не смешиваются", async ({ page }) => {
@@ -179,24 +191,23 @@ test("линейки CHASER не смешиваются", async ({ page }) => {
   await openShop(page);
   const catalog = page.locator("section.is-current");
   const lineCard = (title: string) => catalog.locator("article").filter({ has: page.locator("h3", { hasText: new RegExp(`^${title}$`) }) });
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   await expect(lineCard("CHASER LUX")).toHaveCount(1);
   await expect(lineCard("CHASER F/P")).toHaveCount(1);
   await expect(lineCard("CHASER ULTRA")).toHaveCount(1);
   await expect(lineCard("ELFLIQ")).toHaveCount(1);
   await expect(lineCard("VOZOL")).toHaveCount(1);
-  await expect(lineCard("CHASER LUX").locator("img")).toHaveAttribute("src", "/assets/products/liquids/chaser-lux-turbo-mint.png");
-  await expect(lineCard("CHASER F/P").locator("img")).toHaveAttribute("src", "/assets/products/liquids/chaser-fp-barberry.png");
-  await expect(lineCard("CHASER ULTRA").locator("img")).toHaveCount(0);
-  await expect(lineCard("CHASER ULTRA").getByText("Нет фото")).toBeVisible();
+  for (const line of ["CHASER LUX", "CHASER F/P", "CHASER ULTRA"]) {
+    await expect(lineCard(line).locator("img")).toHaveCount(0);
+    await expect(lineCard(line).getByText("Нет фото")).toBeVisible();
+  }
   await lineCard("CHASER LUX").evaluate((node) => node.scrollIntoView({ block: "start" }));
   await page.screenshot({ path: "artifacts/chaser-lines/dark-catalog.png" });
 
   async function openLine(title: string) {
-    await page.getByRole("button", { name: "Каталог" }).click();
-    await expect(page.locator(".product-page")).toHaveCount(0);
     await lineCard(title).locator("h3").click();
     await expect(page.locator(".product-page")).toBeVisible();
+    await expect(page.locator(".product-heading")).toHaveText(title);
   }
 
   async function shot(path: string) {
@@ -233,21 +244,23 @@ test("линейки CHASER не смешиваются", async ({ page }) => {
   await expect(punch).toContainText("20,00");
   await expect(punch).toContainText("· 1");
   await punch.click();
-  await expect(page.locator(".product-page .hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-lux-turbo-mint.png");
+  await expect(page.locator(".product-page .hero-scene img")).toHaveCount(0);
   await shot("artifacts/chaser-lines/dark-lux.png");
   await page.locator(".product-page").getByRole("button", { name: /В корзину/ }).click();
 
+  await page.getByRole("button", { name: "Назад в каталог" }).click();
   await openLine("CHASER F/P");
   names = await flavors();
   expect(names).toHaveLength(1);
   expect(names[0]).toContain("Лимон");
   expect(names[0]).toContain("· 1");
   await page.getByRole("option", { name: /Лимон/ }).click();
-  await expect(page.locator(".product-page .hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-fp-barberry.png");
+  await expect(page.locator(".product-page .hero-scene img")).toHaveCount(0);
   await expect(page.locator(".product-heading")).toHaveText("CHASER F/P");
   await shot("artifacts/chaser-lines/dark-fp.png");
   await page.locator(".product-page").getByRole("button", { name: /В корзину/ }).click();
 
+  await page.getByRole("button", { name: "Назад в каталог" }).click();
   await openLine("CHASER ULTRA");
   names = await flavors();
   expect(names).toHaveLength(2);
@@ -265,7 +278,7 @@ test("линейки CHASER не смешиваются", async ({ page }) => {
   expect(stored).toContain("chaser-lux:LQ-0033");
   expect(stored).toContain("chaser-f-p:LQ-0041");
   expect(stored).toContain("chaser-ultra:LQ-0043");
-  await page.getByRole("button", { name: "Корзина" }).click();
+  await page.getByRole("button", { name: /^Корзина, 3$/ }).click();
   const cart = page.locator("section.is-current");
   await expect(cart.getByText("CHASER LUX").first()).toBeVisible();
   await expect(cart.getByText("Tropic Punch").first()).toBeVisible();
@@ -281,13 +294,15 @@ test("линейки CHASER не смешиваются", async ({ page }) => {
 
   await page.getByRole("button", { name: "Главная" }).click();
   await page.getByRole("button", { name: "Светлая тема" }).click();
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   await lineCard("CHASER LUX").evaluate((node) => node.scrollIntoView({ block: "start" }));
   await page.screenshot({ path: "artifacts/chaser-lines/light-catalog.png" });
   await openLine("CHASER LUX");
   await shot("artifacts/chaser-lines/light-lux.png");
+  await page.getByRole("button", { name: "Назад в каталог" }).click();
   await openLine("CHASER F/P");
   await shot("artifacts/chaser-lines/light-fp.png");
+  await page.getByRole("button", { name: "Назад в каталог" }).click();
   await openLine("CHASER ULTRA");
   await shot("artifacts/chaser-lines/light-ultra.png");
   await expect(page.locator(".product-page .hero-scene img")).toHaveCount(0);
@@ -321,21 +336,21 @@ test("вкусы одной жидкости собраны в одну карт
     },
   }));
   await openShop(page);
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   const catalog = page.locator("section.is-current");
   const card = (title: string) => catalog.locator("article").filter({ has: page.locator("h3", { hasText: new RegExp(`^${title}$`) }) });
-  for (const title of ["ELFLIQ", "VOZOL", "CHASER BLACK 50MG", "CHASER LUX 50MG", "CHASER F/P 50MG", "CHASER SQUID GAME 50MG", "CHASER LIMITED EDITION", "Cartridge 0.8Om /pack"]) {
+  const liquidTitles = ["ELFLIQ", "VOZOL", "CHASER BLACK 50MG", "CHASER LUX 50MG", "CHASER F/P 50MG", "CHASER SQUID GAME 50MG", "CHASER LIMITED EDITION"];
+  for (const title of [...liquidTitles, "CARTRIDGE XROS"]) {
     await expect(card(title)).toHaveCount(1);
   }
   await expect(catalog.locator("article")).toHaveCount(8);
   await expect(card("ELFLIQ")).toContainText("2 вкуса");
   await expect(card("CHASER BLACK 50MG")).toContainText("2 вкуса");
-  await expect(card("CHASER LUX 50MG").locator("img")).toHaveAttribute("src", "/assets/products/liquids/chaser-lux-turbo-mint.png");
-  await expect(card("CHASER F/P 50MG").locator("img")).toHaveAttribute("src", "/assets/products/liquids/chaser-fp-barberry.png");
-  await expect(card("CHASER BLACK 50MG").locator("img")).toHaveAttribute("src", "/assets/products/liquids/chaser-black-blueberry-gum.png");
-  await expect(card("CHASER SQUID GAME 50MG").locator("img")).toHaveAttribute("src", "/assets/products/liquids/chaser-squid-game.png");
-  await expect(card("CHASER LIMITED EDITION").locator("img")).toHaveAttribute("src", "/assets/products/liquids/chaser-special-7years.png");
-  await expect(card("Cartridge 0.8Om /pack").locator("img")).toHaveAttribute("src", "/assets/products/pods/xros-08-mesh-4pcs.png");
+  for (const title of liquidTitles) {
+    await expect(card(title).getByText("Нет фото", { exact: true })).toBeVisible();
+  }
+  await expect(card("CARTRIDGE XROS")).toContainText("Cartridge 0.8Om /pack");
+  await expect(card("CARTRIDGE XROS").locator("img")).toHaveAttribute("src", "/assets/products/pods/xros-08-mesh-4pcs.png");
 
   await card("CHASER LUX 50MG").locator("h3").click();
   await page.locator(".product-page").getByRole("button", { name: "Выбрать вкус" }).click();
@@ -344,16 +359,18 @@ test("вкусы одной жидкости собраны в одну карт
   expect(lux.some((item) => item.includes("Turbo Mint") && item.includes("· 2"))).toBeTruthy();
   expect(lux.some((item) => item.includes("Tropic Punch") && item.includes("· 2"))).toBeTruthy();
   expect(lux.some((item) => item.includes("Банан") || item.includes("Triple Raspberry"))).toBeFalsy();
-  await page.keyboard.press("Escape");
+  await page.getByRole("option", { name: /Turbo Mint/ }).click();
+  await expect(page.locator(".product-page .hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-lux-turbo-mint.png");
 
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Назад в каталог" }).click();
   await card("CHASER F/P 50MG").locator("h3").click();
   await page.locator(".product-page").getByRole("button", { name: "Выбрать вкус" }).click();
   const fp = await page.getByRole("option").allTextContents();
   expect(fp).toHaveLength(2);
   expect(fp.some((item) => item.includes("Банан") && item.includes("· 1"))).toBeTruthy();
   expect(fp.some((item) => item.includes("Лимон") && item.includes("· 1"))).toBeTruthy();
-  await expect(page.locator(".product-page .hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-fp-barberry.png");
+  await page.getByRole("option", { name: /Лимон/ }).click();
+  await expect(page.locator(".product-page .hero-scene").getByText("Нет фото", { exact: true })).toBeVisible();
 });
 
 test("количество меняет цену жидкостей и Chaser отдельно", async ({ page }) => {
@@ -375,7 +392,7 @@ test("количество меняет цену жидкостей и Chaser о
     },
   }));
   await openShop(page);
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   const catalog = page.locator("section.is-current");
   const card = (title: string) => catalog.locator("article").filter({ has: page.locator("h3", { hasText: new RegExp(`^${title}$`) }) });
   await expect(card("ELFLIQ")).toContainText("18,00");
@@ -386,7 +403,7 @@ test("количество меняет цену жидкостей и Chaser о
   await page.getByRole("button", { name: "Корзина" }).click();
   await expect(page.locator(".cart-item")).toContainText("16,00");
   await expect(page.locator(".cart-bar")).toContainText("32,00");
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   await card("CHASER LUX 50MG").locator("h3").click();
   await page.locator(".product-page").getByRole("button", { name: "Больше" }).click();
   await page.locator(".product-page").getByRole("button", { name: "Больше" }).click();
@@ -417,7 +434,7 @@ test("повторная покупка не даёт процентную ск�
     },
   }));
   await openShop(page);
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   const catalog = page.locator("section.is-current");
   await catalog.locator("article").filter({ has: page.locator("h3", { hasText: /^ELFLIQ$/ }) }).locator("h3").click();
   await page.locator(".product-page").getByRole("button", { name: "Больше" }).click();
@@ -517,15 +534,15 @@ test("повтор заставки запрашивает магазин сно
 });
 
 test("подробности заказа берутся из истории", async ({ page, request }) => {
-  const auth = await request.post("http://127.0.0.1:8787/api/auth/dev", { data: { tgId: "123456789" } });
+  const auth = await request.post("/api/auth/dev", { data: { tgId: "123456789" } });
   const session = await auth.json();
-  const created = await request.post("http://127.0.0.1:8787/api/order/create", {
+  const created = await request.post("/api/order/create", {
     headers: { authorization: `Bearer ${session.token}` },
     data: { city: "HH", items: [{ productId: "north:10", quantity: 1, variant: "10 мл" }] },
   });
   expect(created.ok()).toBeTruthy();
   const body = await created.json();
-  await request.post("http://127.0.0.1:8787/api/order/confirm", {
+  await request.post("/api/order/confirm", {
     headers: { authorization: `Bearer ${session.token}` },
     data: {
       orderId: body.orderId,
@@ -554,14 +571,14 @@ test("подробности заказа берутся из истории", a
 });
 
 test("курьер и админ меняют статус изолированного заказа", async ({ page, request }) => {
-  const auth = await request.post("http://127.0.0.1:8787/api/auth/dev", { data: { tgId: "123456789" } });
+  const auth = await request.post("/api/auth/dev", { data: { tgId: "123456789" } });
   const session = await auth.json();
-  const created = await request.post("http://127.0.0.1:8787/api/order/create", {
+  const created = await request.post("/api/order/create", {
     headers: { authorization: `Bearer ${session.token}` },
     data: { city: "HH", items: [{ productId: "clear:10", quantity: 1, variant: "10 мл" }] },
   });
   const body = await created.json();
-  const confirmed = await request.post("http://127.0.0.1:8787/api/order/confirm", {
+  const confirmed = await request.post("/api/order/confirm", {
     headers: { authorization: `Bearer ${session.token}` },
     data: {
       orderId: body.orderId,
@@ -624,14 +641,14 @@ test("экраны не дают горизонтальный сдвиг", async
 test("при уменьшенном движении каталог остаётся кнопкой", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openShop(page);
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   await page.getByRole("tab", { name: "POD" }).click();
   await expect(page.getByRole("tab", { name: "POD" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("прокрутка каталога не роняет кадры", async ({ page }) => {
   await openShop(page);
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   const sample = await page.evaluate(async () => {
     const gaps: number[] = [];
     let last = performance.now();
@@ -656,14 +673,14 @@ test("прокрутка каталога не роняет кадры", async (
 });
 
 async function confirmedPickup(request: APIRequestContext, sku: string) {
-  const auth = await request.post("http://127.0.0.1:8787/api/auth/dev", { data: { tgId: "123456789" } });
+  const auth = await request.post("/api/auth/dev", { data: { tgId: "123456789" } });
   const session = await auth.json();
-  const created = await request.post("http://127.0.0.1:8787/api/order/create", {
+  const created = await request.post("/api/order/create", {
     headers: { authorization: `Bearer ${session.token}` },
     data: { city: "HH", items: [{ productId: sku, quantity: 1, variant: "10 мл" }] },
   });
   const body = await created.json();
-  const confirmed = await request.post("http://127.0.0.1:8787/api/order/confirm", {
+  const confirmed = await request.post("/api/order/confirm", {
     headers: { authorization: `Bearer ${session.token}` },
     data: {
       orderId: body.orderId,
@@ -724,6 +741,21 @@ test("без входа оформление называет Telegram и не �
   expect(await page.evaluate(() => localStorage.getItem("elfin-cart"))).toContain("elfliq-watermelon:30");
 });
 
+test("закрытый гейт заказов блокирует оформление", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.route("**/api/config", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, ordersAvailable: false } });
+  });
+  await openShop(page);
+  await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Корзина" }).click();
+  await page.getByRole("button", { name: "К оформлению" }).click();
+  await expect(page.getByText("Оформление заказов пока недоступно.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Подтвердить заказ" })).toBeDisabled();
+  expect(await page.evaluate(() => localStorage.getItem("elfin-cart"))).toContain("elfliq-watermelon:30");
+});
+
 test("отказ API оставляет корзину и показывает причину", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
   let mode = "pass";
@@ -778,9 +810,10 @@ test("сохранённый заказ остаётся успешным и д�
   let creates = 0;
   await page.route("**/api/order/create", async (route) => {
     creates += 1;
-    await route.fulfill({ json: { orderId: "ORD-TEST1" } });
+    await route.fulfill({ json: { orderId: "ORD-TEST1", totalAmount: route.request().postDataJSON().expectedTotal } });
   });
   await page.route("**/api/order/confirm", async (route) => {
+    expect(route.request().postDataJSON().delivery_date).toBe("2026-10-28");
     await route.fulfill({ json: { success: true, telegram: false, orderId: "ORD-TEST1", courierName: "Север", writeCourier: { url: "https://t.me/courier_north" } } });
   });
   await page.route("**/api/order/payment", async (route) => {
@@ -802,4 +835,45 @@ test("сохранённый заказ остаётся успешным и д�
   await page.getByRole("button", { name: /На главную/ }).click();
   await expect(page.getByText("Всё в одном месте")).toBeVisible();
   expect(creates).toBe(1);
+});
+
+test("повтор подтверждения сохраняет встречу после смены дня и закрытия гейта", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  let closed = false;
+  let creates = 0;
+  const confirmations: unknown[] = [];
+  await page.route("**/api/couriers?**", (route) => closed
+    ? route.fulfill({ json: { ordersAvailable: false, deliveryDate: "2026-10-29", couriers: [] } })
+    : route.continue());
+  await page.route("**/api/order/create", (route) => {
+    creates += 1;
+    return route.fulfill({ json: { orderId: "ORD-RETRY", totalAmount: route.request().postDataJSON().expectedTotal } });
+  });
+  await page.route("**/api/order/confirm", (route) => {
+    confirmations.push(route.request().postDataJSON());
+    if (confirmations.length === 1) return route.abort();
+    return route.fulfill({ json: { success: true, telegram: false, orderId: "ORD-RETRY", courierName: "Север" } });
+  });
+  await page.route("**/api/order/payment", (route) => route.fulfill({ json: { success: true, status: "pending" } }));
+  await openShop(page);
+  await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Корзина" }).click();
+  await page.getByRole("button", { name: "К оформлению" }).click();
+  await page.getByRole("combobox", { name: "Курьер" }).selectOption("courier-north");
+  const confirm = page.getByRole("button", { name: "Подтвердить заказ" });
+  await confirm.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+
+  closed = true;
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes("/api/couriers?")),
+    page.evaluate(() => window.dispatchEvent(new Event("focus"))),
+  ]);
+  await expect(page.getByRole("combobox", { name: "Курьер" })).toHaveValue("courier-north");
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(page.getByText("Заказ успешно оформлен!")).toBeVisible();
+  expect(creates).toBe(1);
+  expect(confirmations).toHaveLength(2);
+  expect(confirmations[0]).toMatchObject({ delivery_date: "2026-10-28", delivery_time: "12:00" });
+  expect(confirmations[1]).toEqual(confirmations[0]);
 });

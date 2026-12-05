@@ -4,23 +4,14 @@ import { isPodCategory } from "./categoryRules";
 import { useI18n } from "./i18n";
 import { mediaByBrand, mediaBySku } from "./productMedia";
 import { euro, lineKey, type Product, type Variant } from "./products";
-import { saveSetBundle } from "./setBundle";
+import { setOffers as offers } from "../shopRules.js";
+import { physicalCart } from "./setBundle";
 import { setShot } from "./setCopy";
 import { useTheme } from "./theme";
 
 type AddResult = "added" | "limit" | "unavailable";
 type Choice = Variant & { image?: string; productId: string; brandTitle: string };
 type PickId = { productId: string; id: string };
-
-const offers = [
-  { id: "1", liquids: 1, cartridges: 2, pod: false, price: 25, oldPrice: 30 },
-  { id: "2", liquids: 2, cartridges: 4, pod: false, price: 45, oldPrice: 56 },
-  { id: "3", liquids: 2, cartridges: 0, pod: true, price: 50, oldPrice: 62 },
-  { id: "4", liquids: 2, cartridges: 2, pod: true, price: 60, oldPrice: 76 },
-  { id: "5", liquids: 4, cartridges: 0, pod: true, price: 70, oldPrice: 94 },
-  { id: "6", liquids: 4, cartridges: 4, pod: true, pods: 1, price: 90, oldPrice: 118 },
-  { id: "7", liquids: 4, cartridges: 0, pod: true, pods: 2, price: 90, oldPrice: 124 },
-] as const;
 
 function picture(product: Product | null) {
   if (!product) return "";
@@ -69,14 +60,14 @@ export function SetBuilder({
   cartridges = [],
   cart = {},
   initialOffer,
-  onAdd,
+  onAddBundle,
 }: {
   pods: Product[];
   liquids: Product[];
   cartridges?: Product[];
   cart?: Record<string, number>;
   initialOffer?: string;
-  onAdd: (id: string, qty?: number, variantId?: string) => AddResult;
+  onAddBundle: (offerId: string, lines: Record<string, number>) => AddResult;
 }) {
   const { t } = useI18n();
   const { theme } = useTheme();
@@ -97,23 +88,24 @@ export function SetBuilder({
     setNote(null);
   }, [initialOffer]);
   const offer = offers.find((item) => item.id === offerId) ?? null;
-  const stockedLiquids = liquids.filter((item) => openChoices(item).some((choice) => choice.stock - (cart[lineKey(choice.productId, choice.id)] ?? 0) >= 1 || flavorPicks.some((pick) => samePick(choice, pick))));
+  const used = useMemo(() => physicalCart(cart), [cart]);
+  const stockedLiquids = liquids.filter((item) => openChoices(item).some((choice) => choice.stock - (used[lineKey(choice.productId, choice.id)] ?? 0) >= 1 || flavorPicks.some((pick) => samePick(choice, pick))));
   const brand = stockedLiquids.find((item) => item.id === brandId) ?? stockedLiquids[0] ?? null;
 
   function room(item: Choice, qty: number) {
-    return item.stock - (cart[lineKey(item.productId, item.id)] ?? 0) >= qty;
+    return item.stock - (used[lineKey(item.productId, item.id)] ?? 0) >= qty;
   }
 
   const colors = useMemo(() => devices.flatMap((item) => openChoices(item).map((choice) => ({
     ...choice,
     label: devices.length > 1 ? `${lineTitle(item)} · ${choice.label}` : choice.label,
-  }))).filter((item) => samePick(item, colorPick) || item.stock - (cart[lineKey(item.productId, item.id)] ?? 0) >= 1), [devices, cart, colorPick]);
+  }))).filter((item) => item.stock - (used[lineKey(item.productId, item.id)] ?? 0) >= (offer?.pods || 1)), [devices, used, offer]);
   const cartridgeChoices = useMemo(() => {
     const all = cartridges.flatMap((item) => openChoices(item));
     if (!offer || offer.cartridges === 0) return all;
-    return all.filter((item) => item.stock - (cart[lineKey(item.productId, item.id)] ?? 0) >= offer.cartridges);
-  }, [cartridges, offer, cart]);
-  const catalogFlavors = useMemo(() => liquids.flatMap((item) => openChoices(item)).filter((item) => flavorPicks.some((pick) => samePick(item, pick)) || item.stock - (cart[lineKey(item.productId, item.id)] ?? 0) >= 1), [liquids, cart, flavorPicks]);
+    return all.filter((item) => item.stock - (used[lineKey(item.productId, item.id)] ?? 0) >= offer.cartridges);
+  }, [cartridges, offer, used]);
+  const catalogFlavors = useMemo(() => liquids.flatMap((item) => openChoices(item)).filter((item) => flavorPicks.some((pick) => samePick(item, pick)) || item.stock - (used[lineKey(item.productId, item.id)] ?? 0) >= 1), [liquids, used, flavorPicks]);
   const flavors = useMemo(() => (brand ? catalogFlavors.filter((item) => item.productId === brand.id) : []), [brand, catalogFlavors]);
   const color = colors.find((item) => samePick(item, colorPick)) ?? null;
   const cartridge = cartridgeChoices.length === 1
@@ -156,7 +148,7 @@ export function SetBuilder({
   function add() {
     if (!offer || !ready || (offer.cartridges > 0 && !cartridge)) return;
     const lines: Array<[string, number, string, Choice]> = [];
-    const podQty = "pods" in offer ? offer.pods : (offer.pod ? 1 : 0);
+    const podQty = offer.pods;
     if (podQty > 0 && color) lines.push([color.productId, podQty, color.id, color]);
     for (const flavor of picked) lines.push([flavor.productId, 1, flavor.id, flavor]);
     if (offer.cartridges > 0 && cartridge) lines.push([cartridge.productId, offer.cartridges, cartridge.id, cartridge]);
@@ -164,17 +156,9 @@ export function SetBuilder({
       setNote("missing");
       return;
     }
-    const results = lines.map(([id, qty, variantId]) => onAdd(id, qty, variantId));
-    const added = results.length > 0 && results.every((item) => item === "added");
-    if (added) {
-      const saved: Record<string, number> = {};
-      for (const [id, qty, variantId] of lines) saved[lineKey(id, variantId)] = (saved[lineKey(id, variantId)] ?? 0) + qty;
-      const next = { ...cart };
-      for (const [key, qty] of Object.entries(saved)) next[key] = (next[key] ?? 0) + qty;
-      const same = Object.keys(next).length === Object.keys(saved).length && Object.entries(saved).every(([key, qty]) => next[key] === qty);
-      if (same) saveSetBundle({ offerId: offer.id, price: offer.price, lines: saved });
-    }
-    setNote(added ? "added" : "missing");
+    const saved: Record<string, number> = {};
+    for (const [id, qty, variantId] of lines) saved[lineKey(id, variantId)] = (saved[lineKey(id, variantId)] ?? 0) + qty;
+    setNote(onAddBundle(offer.id, saved) === "added" ? "added" : "missing");
   }
 
   if (!offer) {
@@ -183,7 +167,7 @@ export function SetBuilder({
         <p className="set-lead">{t("set.pick")}</p>
         <div className="set-list">
           {offers.map((item) => (
-            <button key={item.id} type="button" className="set-row" onClick={() => reset(item.id)}>
+            <button key={item.id} type="button" className="set-row" aria-label={`${t(`set.${item.id}.title`)} · ${euro(item.price)}`} onClick={() => reset(item.id)}>
               <span className="set-row-art"><Shot src={setShot(item.id, theme)} alt="" /></span>
               <span className="set-row-foot">
                 <span className="set-row-copy">
@@ -201,7 +185,7 @@ export function SetBuilder({
 
   return (
     <div className="set-build">
-      <button type="button" className="set-row" onClick={() => reset("")}>
+      <button type="button" className="set-row" aria-label={t("set.back")} onClick={() => reset("")}>
         <span className="set-row-art"><Shot src={setShot(offer.id, theme)} alt="" /></span>
         <span className="set-row-foot">
           <span className="set-row-copy">

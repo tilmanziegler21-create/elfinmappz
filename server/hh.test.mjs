@@ -23,8 +23,9 @@ function record(name, ok, detail = "") {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` ${detail}` : ""}`);
 }
 
-const halfShift = courierSlots({ time_from: "16:30", time_to: "18:30" });
-const wholeShift = courierSlots({ time_from: "12:00", time_to: "18:00" });
+const beforeShift = new Date("2026-10-15T08:00:00Z");
+const halfShift = courierSlots({ time_from: "16:30", time_to: "18:30" }, beforeShift);
+const wholeShift = courierSlots({ time_from: "12:00", time_to: "18:00" }, beforeShift);
 record("slot-half-hour", halfShift.join(",") === "17:00,18:00" && halfShift.includes("16:00") === false, halfShift.join(","));
 record("slot-whole-hour", wholeShift[0] === "12:00" && wholeShift.at(-1) === "17:00" && wholeShift.includes("18:00") === false, wholeShift.join(","));
 
@@ -43,6 +44,17 @@ record("inactive", good.products[1].active === false);
 
 const duplicate = normalizeProducts({ headers, rows: [["a", "А", "Мята", "ELFIN", "1", "1", "TRUE"], ["a", "Б", "Мята", "ELFIN", "1", "1", "TRUE"]] });
 record("duplicate-sku", duplicate.issues.some((item) => item.code === "DUPLICATE_SKU"));
+
+const warehouse = normalizeProducts({
+  headers,
+  rows: [
+    ["pd-1", "Нет отметки", "PODS", "ELFIN", "10", "2", ""],
+    ["pd-2", "Дробный остаток", "PODS", "ELFIN", "10", "0.8", "TRUE"],
+  ],
+}, { strictStock: true });
+record("warehouse-strict-stock", warehouse.products[0].active === false
+  && warehouse.issues.some((item) => item.sku === "pd-1" && item.code === "BAD_ACTIVE")
+  && warehouse.issues.some((item) => item.sku === "pd-2" && item.code === "BAD_STOCK"));
 
 const mapped = normalizeProducts({
   headers: [...headers, "image"],
@@ -127,7 +139,15 @@ function applyEnvFile(file) {
   }
 }
 
-applyEnvFile(process.env.SHEETS_ENV_FILE || "");
+const sheetsEnvFile = process.env.SHEETS_ENV_FILE || "";
+if (sheetsEnvFile) applyEnvFile(sheetsEnvFile);
+else {
+  for (const key of [
+    "GOOGLE_SHEETS_SPREADSHEET_ID", "GOOGLE_SERVICE_ACCOUNT_EMAIL", "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY",
+    "GOOGLE_SERVICE_ACCOUNT_CREDENTIALS", "GOOGLE_CREDENTIALS_BASE64", "GOOGLE_SERVICE_ACCOUNT_JSON_PATH",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+  ]) delete process.env[key];
+}
 if (process.env.GOOGLE_SERVICE_ACCOUNT_JSON_PATH && !process.env.GOOGLE_SERVICE_ACCOUNT_JSON_PATH.startsWith("/") && process.env.SHEETS_ENV_DIR) {
   process.env.GOOGLE_SERVICE_ACCOUNT_JSON_PATH = path.join(process.env.SHEETS_ENV_DIR, process.env.GOOGLE_SERVICE_ACCOUNT_JSON_PATH);
 }
@@ -158,15 +178,18 @@ const hh = await get("/api/catalog?city=HH");
 const ffm = await get("/api/catalog?city=FFM");
 const mu = await get("/api/catalog?city=MU");
 const couriersApi = await get("/api/couriers?city=HH");
-record("hh-catalog-blocked", hh.status === 503 && hh.body.error === "SHEETS_HH_MISSING" && hh.body.products === undefined, `${hh.status} ${hh.body.error}`);
+const unavailable = sheetsEnvFile ? "SHEETS_HH_MISSING" : "SHEETS_NOT_CONFIGURED";
+record("hh-catalog-blocked", hh.status === 503 && hh.body.error === unavailable && hh.body.products === undefined, `${hh.status} ${hh.body.error}`);
 record("no-ffm", ffm.status === 400 && ffm.body.error === "INVALID_CITY");
 record("no-mu", mu.status === 400 && mu.body.error === "INVALID_CITY");
-record("hh-couriers-blocked", couriersApi.status === 503 && couriersApi.body.error === "SHEETS_HH_MISSING");
+record("hh-couriers-blocked", couriersApi.status === 503 && couriersApi.body.error === unavailable);
 record("no-secret-in-error", !JSON.stringify(hh.body).includes("PRIVATE KEY") && !JSON.stringify(hh.body).includes("client_email"));
 
-const titles = await listSheetTitles();
-const expected = ["products_HH", "LiquidPrices_HH", "couriers_HH", "orders_HH", "metrics_HH"];
-record("hh-tabs-absent", expected.every((name) => !titles.includes(name)), titles.join(","));
+if (sheetsEnvFile) {
+  const titles = await listSheetTitles();
+  const expected = ["products_HH", "LiquidPrices_HH", "couriers_HH", "orders_HH", "metrics_HH"];
+  record("hh-tabs-absent", expected.every((name) => !titles.includes(name)), titles.join(","));
+}
 
 server.close();
 console.log(`TOTAL ${failures.length === 0 ? "ok" : `FAIL ${failures.length}`}`);

@@ -19,7 +19,7 @@ test("нижняя навигация остаётся после переход
   await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
   await openShop(page);
   const bar = page.getByRole("navigation", { name: "Разделы" });
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   await expect(bar).toBeVisible();
   await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Корзина" }).click();
   await expect(bar).toBeVisible();
@@ -50,7 +50,7 @@ test("быстрые вкладки не снимают нижнюю навиг�
 
 test("товар, фильтр и панель варианта возвращают навигацию", async ({ page }) => {
   await openShop(page);
-  await page.getByRole("button", { name: "Каталог" }).click();
+  await page.getByRole("button", { name: "Каталог", exact: true }).click();
   await page.getByRole("tab", { name: "Жидкости" }).click();
   await page.getByRole("article").filter({ hasText: "ELFLIQ" }).getByRole("button", { name: "Открыть" }).click();
   await expect(page.getByRole("navigation", { name: "Разделы" })).toBeHidden();
@@ -167,7 +167,7 @@ test("цепочка экранов не теряет и не перекрыва
 test("при уменьшенном движении вкладки остаются нажимаемыми", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openShop(page);
-  await page.getByRole("button", { name: "Каталог" }).tap();
+  await page.getByRole("button", { name: "Каталог", exact: true }).tap();
   await page.getByRole("tab", { name: "POD" }).tap();
   await expect(page.getByRole("tab", { name: "POD" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("navigation", { name: "Разделы" })).toBeVisible();

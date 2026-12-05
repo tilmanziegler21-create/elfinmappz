@@ -5,7 +5,7 @@ import { preloadImages } from "./ImagePreloader";
 import { productTap } from "./productMotion";
 import { lineTitle } from "./catalogLine";
 import { brandGroup, isPodCategory, shopSection } from "./categoryRules";
-import { euro, products, stockLine, unitsFor, type Product } from "./products";
+import { euro, lineUnit, products, stockLine, unitsFor, type Product } from "./products";
 import { cardItem, cardList, tapSpring } from "./motion";
 import { readSaved, SAVED_EVENT, writeSaved } from "./saved";
 import { useI18n } from "./i18n";
@@ -14,8 +14,9 @@ import { SetBuilder } from "./SetBuilder";
 import { useTheme } from "./theme";
 
 const sections = ["Все", "Жидкости", "Наборы", "POD", "Картриджи", "Устройства"] as const;
+export type CatalogSection = (typeof sections)[number];
 
-function sectionName(item: string, t: (key: string) => string) {
+function sectionName(item: CatalogSection, t: (key: string) => string) {
   if (item === "Все") return t("catalog.all");
   if (item === "Жидкости") return t("catalog.liquids");
   if (item === "Картриджи") return t("home.catCartridges");
@@ -25,19 +26,14 @@ function sectionName(item: string, t: (key: string) => string) {
 }
 const FILTER_KEY = "elfin-catalog-ui";
 
-function readFilters() {
-  const fallback = { query: "", section: "Все" as (typeof sections)[number], brand: "Все бренды", savedOnly: false, inStock: false };
-  const asked = sessionStorage.getItem("elfin-open-section");
-  if (asked && sections.includes(asked as (typeof sections)[number])) {
-    sessionStorage.removeItem("elfin-open-section");
-    fallback.section = asked as (typeof sections)[number];
-  }
+function readFilters(initialSection?: CatalogSection) {
+  const fallback = { query: "", section: initialSection ?? "Все", brand: "Все бренды", savedOnly: false, inStock: false };
+  if (initialSection) return fallback;
   try {
     const data = JSON.parse(sessionStorage.getItem(FILTER_KEY) || "") as Partial<typeof fallback>;
-    const stored = sections.includes(data.section as (typeof sections)[number]) ? data.section as (typeof sections)[number] : "Все";
     return {
       query: typeof data.query === "string" ? data.query : "",
-      section: asked && sections.includes(asked as (typeof sections)[number]) ? fallback.section : stored,
+      section: data.section && sections.includes(data.section) ? data.section : fallback.section,
       brand: typeof data.brand === "string" ? data.brand : "Все бренды",
       savedOnly: Boolean(data.savedOnly),
       inStock: Boolean(data.inStock),
@@ -47,30 +43,45 @@ function readFilters() {
   }
 }
 
+function hardwareOptions(category: string) {
+  return isPodCategory(category) || category.trim().toLowerCase() === "cartridge";
+}
+
+export function productSummary(item: Product, t: (key: string, values?: { count: number }) => string) {
+  return hardwareOptions(item.category) && item.variants.length > 1
+    ? t("product.variantCount", { count: item.variants.length })
+    : item.flavor;
+}
+
 export function Catalog({
   cart,
   items,
   mode,
+  bannerVisit,
   onAdd,
+  onAddBundle,
   onOpen,
   onRefresh,
 }: {
   cart: Record<string, number>;
   items: Product[];
   mode: "loading" | "demo" | "live" | "error";
+  bannerVisit: { section: CatalogSection } | null;
   onAdd: (id: string, qty?: number, variantId?: string) => "added" | "limit" | "unavailable";
+  onAddBundle: (offerId: string, lines: Record<string, number>) => "added" | "limit" | "unavailable";
   onOpen: (id: string) => void;
   onRefresh: () => void;
 }) {
   const reduce = useReducedMotion();
   const { t } = useI18n();
-  const initialFilters = useRef(readFilters());
-  const [query, setQuery] = useState(initialFilters.current.query);
-  const [section, setSection] = useState<(typeof sections)[number]>(initialFilters.current.section);
-  const [brand, setBrand] = useState(initialFilters.current.brand);
-  const [savedOnly, setSavedOnly] = useState(initialFilters.current.savedOnly);
-  const [inStock, setInStock] = useState(initialFilters.current.inStock);
+  const [lastVisit, setLastVisit] = useState(bannerVisit);
+  const [filters, setFilters] = useState(() => readFilters(bannerVisit?.section));
   const [saved, setSaved] = useState(readSaved);
+  if (bannerVisit !== lastVisit) {
+    setLastVisit(bannerVisit);
+    if (bannerVisit) setFilters(readFilters(bannerVisit.section));
+  }
+  const { query, section, brand, savedOnly, inStock } = filters;
 
   const source = useMemo(
     () => (mode === "demo" ? products.filter((item) => shopSection(item.category)) : items),
@@ -87,8 +98,8 @@ export function Catalog({
   }, [source]);
 
   useEffect(() => {
-    sessionStorage.setItem(FILTER_KEY, JSON.stringify({ query, section, brand, savedOnly, inStock }));
-  }, [query, section, brand, savedOnly, inStock]);
+    sessionStorage.setItem(FILTER_KEY, JSON.stringify(filters));
+  }, [filters]);
 
   useEffect(() => {
     if (mode !== "demo" && mode !== "live") return;
@@ -131,17 +142,12 @@ export function Catalog({
   const setLiquids = source.filter((item) => item.category.trim().toLowerCase() === "liquids" && !item.preview);
   const setCartridges = source.filter((item) => item.category.trim().toLowerCase() === "cartridge" && !item.preview);
 
-  function chooseSection(next: (typeof sections)[number]) {
-    setSection(next);
-    if (next !== "Жидкости") setBrand("Все бренды");
+  function chooseSection(next: CatalogSection) {
+    setFilters((current) => ({ ...current, section: next, brand: next === "Жидкости" ? current.brand : "Все бренды" }));
   }
 
   function resetFilters() {
-    setQuery("");
-    setSection("Все");
-    setBrand("Все бренды");
-    setSavedOnly(false);
-    setInStock(false);
+    setFilters(readFilters("Все"));
   }
 
   function toggleSaved(id: string) {
@@ -165,7 +171,7 @@ export function Catalog({
             className={savedOnly ? "catalog-icon is-on" : "catalog-icon"}
             aria-pressed={savedOnly}
             aria-label={t("catalog.saved")}
-            onClick={() => setSavedOnly((value) => !value)}
+            onClick={() => setFilters((current) => ({ ...current, savedOnly: !current.savedOnly }))}
           >
             <HeartIcon filled={savedOnly} />
           </button>
@@ -176,13 +182,16 @@ export function Catalog({
           </span>
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value;
+              setFilters((current) => ({ ...current, query: value }));
+            }}
             placeholder={t("catalog.placeholder")}
             enterKeyHint="search"
             aria-label={t("catalog.search")}
           />
           {query ? (
-            <button type="button" className="search-clear" aria-label={t("catalog.clear")} onClick={() => setQuery("")}>
+            <button type="button" className="search-clear" aria-label={t("catalog.clear")} onClick={() => setFilters((current) => ({ ...current, query: "" }))}>
               ×
             </button>
           ) : null}
@@ -210,7 +219,7 @@ export function Catalog({
                 role="tab"
                 aria-selected={item === brand}
                 className={item === brand ? "cat-chip is-on" : "cat-chip"}
-                onClick={() => setBrand(item)}
+                onClick={() => setFilters((current) => ({ ...current, brand: item }))}
               >
                 {item === "Все бренды" ? t("catalog.brands") : item}
               </button>
@@ -258,7 +267,7 @@ export function Catalog({
           <div className="sets-banner">
             <img src="/assets/home/sets-banner.jpg" alt={t("home.sets")} />
           </div>
-          <SetBuilder pods={setPods} liquids={setLiquids} cartridges={setCartridges} cart={cart} onAdd={onAdd} />
+          <SetBuilder pods={setPods} liquids={setLiquids} cartridges={setCartridges} cart={cart} onAddBundle={onAddBundle} />
         </div>
       ) : null}
 
@@ -270,7 +279,7 @@ export function Catalog({
               type="button"
               className={inStock ? "stock-toggle is-on" : "stock-toggle"}
               aria-pressed={inStock}
-              onClick={() => setInStock((value) => !value)}
+              onClick={() => setFilters((current) => ({ ...current, inStock: !current.inStock }))}
             >
               {t("catalog.byStock")}
             </button>
@@ -308,7 +317,7 @@ function ProductGrid({
       {items.map((item) => {
         const liked = saved.includes(item.id);
         const demo = mode === "demo";
-        const chooseFlavor = !demo && item.variants.length > 1;
+        const chooseVariant = !demo && item.variants.length > 1;
         const blocked = item.availability === "out" || item.preview;
         return (
           <motion.article
@@ -339,25 +348,25 @@ function ProductGrid({
               </motion.button>
             </div>
             <h3 className="product-name">{setNumberOf(item) ? t(`set.${setNumberOf(item)}.title`) : lineTitle(item)}</h3>
-            <p className="product-flavor">{setNumberOf(item) ? t(`set.${setNumberOf(item)}.line`) : item.flavor}</p>
+            <p className="product-flavor">{setNumberOf(item) ? t(`set.${setNumberOf(item)}.line`) : productSummary(item, t)}</p>
             <p className="product-price">
-              <strong>{demo ? "—" : euro(item.price)}</strong>
+              <strong>{demo ? "—" : euro(lineUnit(item.category, item.price, 1, item.brand))}</strong>
               {!demo && item.oldPrice ? <s>{euro(item.oldPrice)}</s> : null}
             </p>
             <p className={demo ? "stock" : `stock stock-${item.availability}`}>{demo ? t("catalog.demo") : stockLine(t, item.availability, item.variants.reduce((sum, variant) => sum + variant.stock, 0))}</p>
             <motion.button
               type="button"
               className="btn btn-primary product-cta"
-              disabled={!demo && !chooseFlavor && blocked}
-              whileTap={reduce || (!demo && !chooseFlavor && blocked) ? undefined : productTap}
+              disabled={!demo && !chooseVariant && blocked}
+              whileTap={reduce || (!demo && !chooseVariant && blocked) ? undefined : productTap}
               transition={tapSpring}
               onClick={(event) => {
                 event.stopPropagation();
-                if (demo || chooseFlavor || blocked) onOpen(item.id);
+                if (demo || chooseVariant || blocked) onOpen(item.id);
                 else onAdd(item.id);
               }}
             >
-              {demo ? t("catalog.open") : chooseFlavor ? t("catalog.choose") : blocked ? t("catalog.out") : unitsFor(cart, item.id) ? t("catalog.inCart", { count: unitsFor(cart, item.id) }) : t("catalog.add")}
+              {demo ? t("catalog.open") : chooseVariant ? t(hardwareOptions(item.category) ? "product.chooseVariant" : "catalog.choose") : blocked ? t("catalog.out") : unitsFor(cart, item.id) ? t("catalog.inCart", { count: unitsFor(cart, item.id) }) : t("catalog.add")}
             </motion.button>
           </motion.article>
         );

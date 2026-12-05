@@ -1,52 +1,59 @@
-const KEY = "elfin-set-bundle";
+import { setOffers } from "../shopRules.js";
 
-export type SetBundle = {
-  offerId: string;
-  price: number;
-  lines: Record<string, number>;
-};
+const PREFIX = "bundle:";
+const LEGACY_KEY = "elfin-set-bundle";
 
-export function saveSetBundle(bundle: SetBundle) {
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify(bundle));
-  } catch {
-    /* private mode */
-  }
+export function bundleKey(offerId: string, lines: Record<string, number>) {
+  return `${PREFIX}${crypto.randomUUID()}:${encodeURIComponent(JSON.stringify([offerId, lines]))}`;
 }
 
-export function readSetBundle(): SetBundle | null {
+export function readBundleKey(key: string) {
+  if (!key.startsWith(PREFIX)) return null;
   try {
-    const raw = JSON.parse(sessionStorage.getItem(KEY) || "") as SetBundle;
-    if (!raw || typeof raw.offerId !== "string" || !Number.isFinite(Number(raw.price)) || !raw.lines || typeof raw.lines !== "object") return null;
-    const lines: Record<string, number> = {};
-    for (const [key, qty] of Object.entries(raw.lines)) {
-      if (typeof qty === "number" && qty > 0) lines[key] = qty;
-    }
-    if (!Object.keys(lines).length) return null;
-    return { offerId: raw.offerId, price: Number(raw.price), lines };
+    const [offerId, raw]: [string, Record<string, number>] = JSON.parse(decodeURIComponent(key.split(":")[2] ?? ""));
+    const offer = setOffers.find((item) => item.id === offerId);
+    if (!offer || !raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const entries = Object.entries(raw);
+    if (entries.length < 1 || entries.length > 10 || entries.some(([part, qty]) => !part.includes(":") || part.startsWith(PREFIX) || !Number.isSafeInteger(qty) || qty < 1 || qty > 10)) return null;
+    return { key, offerId, price: offer.price, lines: Object.fromEntries(entries) };
   } catch {
     return null;
   }
 }
 
-export function bundleOffer(cart: Record<string, number>) {
-  const bundle = readSetBundle();
-  if (!bundle) return null;
-  const needKeys = Object.keys(bundle.lines);
-  if (!needKeys.every((key) => cart[key] === bundle.lines[key])) return null;
-  return bundle;
+export function physicalCart(cart: Record<string, number>) {
+  const quantities: Record<string, number> = {};
+  for (const [key, qty] of Object.entries(cart)) {
+    if (key.startsWith(PREFIX)) {
+      const bundle = readBundleKey(key);
+      if (bundle && qty === 1) {
+        for (const [part, count] of Object.entries(bundle.lines)) quantities[part] = (quantities[part] ?? 0) + count;
+      }
+    } else {
+      quantities[key] = (quantities[key] ?? 0) + qty;
+    }
+  }
+  return quantities;
 }
 
-export function scaleToPrice<T extends { qty: number; unitPrice: number; total: number }>(lines: T[], price: number) {
-  const cents = Math.round(price * 100);
-  const weights = lines.map((line) => Math.max(0, Math.round(line.unitPrice * 100) * line.qty));
-  const sum = weights.reduce((total, weight) => total + weight, 0);
-  if (sum <= 0 || cents <= 0 || !lines.length) return { lines, total: cents / 100 };
-  let left = cents;
-  const next = lines.map((line, index) => {
-    const share = index === lines.length - 1 ? left : Math.min(left, Math.round((cents * weights[index]) / sum));
-    if (index !== lines.length - 1) left -= share;
-    return { ...line, unitPrice: line.qty > 0 ? Math.round(share / line.qty) / 100 : 0, total: share / 100 };
-  });
-  return { lines: next, total: cents / 100 };
+export function migrateLegacyBundle(cart: Record<string, number>) {
+  try {
+    const old = JSON.parse(sessionStorage.getItem(LEGACY_KEY) || "null");
+    if (!old || Object.keys(cart).some((key) => key.startsWith(PREFIX))) return cart;
+    const key = bundleKey(old.offerId, old.lines);
+    const bundle = readBundleKey(key);
+    if (!bundle || !Object.entries(bundle.lines).every(([part, qty]) => cart[part] >= qty)) return cart;
+    const next = { ...cart };
+    for (const [part, qty] of Object.entries(bundle.lines)) {
+      next[part] -= qty;
+      if (!next[part]) delete next[part];
+    }
+    return { ...next, [key]: 1 };
+  } catch {
+    return cart;
+  }
+}
+
+export function clearLegacyBundle() {
+  try { sessionStorage.removeItem(LEGACY_KEY); } catch { /* private mode */ }
 }

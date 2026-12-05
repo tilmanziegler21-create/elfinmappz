@@ -1,6 +1,6 @@
 function clock(value) {
-  const match = String(value || "").trim().match(/^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/);
-  return match ? `${match[1]}:${match[2]}` : "";
+  const match = String(value || "").trim().match(/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);
+  return match ? `${match[1]}:${match[2]}${match[3] && match[3] !== "00" ? `:${match[3]}` : ""}` : "";
 }
 
 function cell(row, headers, name) {
@@ -29,7 +29,7 @@ function podRow(category, sku) {
   return /^pd-/i.test(String(sku || ""));
 }
 
-export function normalizeProducts({ headers, rows }) {
+export function normalizeProducts({ headers, rows }, { strictStock = false } = {}) {
   const required = ["sku", "name", "category", "brand", "price", "stock", "active"];
   const missing = required.filter((name) => !headers.some((header) => header.toLowerCase() === name));
   const issues = missing.map((name) => ({ level: "error", code: "MISSING_COLUMN", field: name }));
@@ -41,18 +41,18 @@ export function normalizeProducts({ headers, rows }) {
     if (!sku && !name) return;
     const price = number(cell(row, headers, "price"));
     let stock = number(cell(row, headers, "stock"));
-    if (stock !== null && !Number.isInteger(stock)) stock = Math.round(stock);
+    if (!strictStock && stock !== null && !Number.isInteger(stock)) stock = Math.round(stock);
     let active = bool(cell(row, headers, "active"));
     const category = cell(row, headers, "category");
     const pod = podRow(category, sku);
-    if (pod && stock === null) stock = 0;
-    if (pod && active === null) active = stock > 0;
+    if (!strictStock && pod && stock === null) stock = 0;
+    if (!strictStock && pod && active === null) active = stock > 0;
     if (!sku) issues.push({ level: "error", code: "EMPTY_SKU", row: index + 2 });
     if (sku && seen.has(sku)) issues.push({ level: "error", code: "DUPLICATE_SKU", sku });
     if (sku) seen.add(sku);
     if (price === null || price < 0) issues.push({ level: "error", code: "BAD_PRICE", sku });
-    if (!pod && (stock === null || stock < 0)) issues.push({ level: "error", code: "BAD_STOCK", sku });
-    if (!pod && active === null) issues.push({ level: "error", code: "BAD_ACTIVE", sku });
+    if ((strictStock && !Number.isSafeInteger(stock)) || ((!pod || strictStock) && (stock === null || stock < 0))) issues.push({ level: "error", code: "BAD_STOCK", sku });
+    if ((!pod || strictStock) && active === null) issues.push({ level: "error", code: "BAD_ACTIVE", sku });
     products.push({
       id: sku,
       sku,

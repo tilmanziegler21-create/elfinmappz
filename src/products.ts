@@ -1,6 +1,7 @@
 import { sectionLabel } from "./categoryRules";
 import { mediaFor } from "./productMedia";
-import { bundleOffer } from "./setBundle";
+import { liquidGroup, manualLiquidQuantity, matchingSet, shelfPrices, tierUnitAt, unitCents } from "../shopRules.js";
+import { migrateLegacyBundle, physicalCart, readBundleKey } from "./setBundle";
 
 export type Availability = "in" | "low" | "out";
 
@@ -239,11 +240,6 @@ export function stockLine(t: (key: string) => string, availability: string, coun
 let sheetCatalog: Product[] = [];
 let shelfOn = false;
 
-const shelfPrices = {
-  liquids: { 1: 18, 2: 16, 3: 14 },
-  liquids1: { 1: 20, 2: 18, 3: 17, 5: 15 },
-} as const;
-
 export function setSheetCatalog(items: Product[]) {
   sheetCatalog = items;
 }
@@ -252,27 +248,18 @@ export function setShelfPrices(on: boolean) {
   shelfOn = on;
 }
 
-function priceBucket(category: string) {
-  const value = category.trim().toLowerCase();
-  if (value === "liquids" || value === "liquids1") return value;
-  return "";
-}
-
-export function tierUnit(category: string, quantity: number) {
-  const bucket = priceBucket(category);
+export function tierUnit(category: string, quantity: number, brand?: string) {
+  const bucket = liquidGroup(category, brand);
   if (!shelfOn || !bucket || quantity <= 0) return null;
-  const table = shelfPrices[bucket];
-  let unit: number | null = null;
-  for (const [key, price] of Object.entries(table)) {
-    if (quantity >= Number(key)) unit = price;
-  }
-  return unit;
+  return tierUnitAt(shelfPrices[bucket], quantity);
 }
 
-export function lineUnit(category: string, rowPrice: number, quantity: number) {
-  const tier = tierUnit(category, quantity);
-  if (tier == null) return rowPrice;
-  return Math.min(rowPrice, tier);
+export function lineUnit(category: string, rowPrice: number, quantity: number, brand?: string) {
+  return unitCents(rowPrice, tierUnit(category, quantity, brand)) / 100;
+}
+
+export function needsLiquidQuote(category: string, qty: number, brand?: string) {
+  return shelfOn && liquidGroup(category, brand) === "liquids" && qty >= manualLiquidQuantity;
 }
 
 export type QuantityStep = {
@@ -284,19 +271,19 @@ export type QuantityStep = {
   talk: boolean;
 };
 
-export function quantityOffer(category: string) {
-  const bucket = priceBucket(category);
+export function quantityOffer(category: string, rowPrice?: number, brand?: string) {
+  const bucket = liquidGroup(category, brand);
   if (!shelfOn || !bucket) return null;
-  const base = shelfPrices[bucket][1];
-  const marks = bucket === "liquids1" ? [1, 2, 3, 5] : [1, 2, 3];
+  const base = rowPrice == null ? shelfPrices[bucket][1] : lineUnit(bucket, rowPrice, 1);
+  const marks = Object.keys(shelfPrices[bucket]).map(Number);
   const steps: QuantityStep[] = marks.map((qty) => {
-    const unit = tierUnit(category, qty) ?? base;
+    const unit = lineUnit(bucket, base, qty);
     const total = unit * qty;
     const full = base * qty;
     const save = Math.max(0, full - total);
     return { qty, total, full, save, percent: save > 0 ? Math.round((save / full) * 100) : 0, talk: false };
   });
-  if (bucket === "liquids") steps.push({ qty: 5, total: 0, full: 0, save: 0, percent: 0, talk: true });
+  if (bucket === "liquids") steps.push({ qty: manualLiquidQuantity, total: 0, full: 0, save: 0, percent: 0, talk: true });
   return { base, steps };
 }
 
@@ -328,11 +315,12 @@ export function resolveCartKey(key: string) {
   return { product, variant };
 }
 
-export function clampLineQty(key: string, qty: number) {
+export function clampLineQty(key: string, qty: number, cart: Record<string, number> = {}) {
   const line = resolveCartKey(key);
   if (!line || line.variant.availability === "out" || line.variant.stock <= 0) return null;
-  if (!Number.isFinite(qty)) return null;
-  return Math.min(line.variant.stock, Math.max(1, Math.floor(qty)));
+  if (!Number.isFinite(qty) || qty < 1) return null;
+  const room = line.variant.stock - ((physicalCart(cart)[key] ?? 0) - (cart[key] ?? 0));
+  return room > 0 ? Math.min(room, Math.floor(qty)) : null;
 }
 
 export function cartEntries(cart: Record<string, number>) {
@@ -343,25 +331,44 @@ export function cartEntries(cart: Record<string, number>) {
   });
 }
 
+export function bundleEntry(key: string) {
+  const bundle = readBundleKey(key);
+  if (!bundle) return null;
+  const components = cartEntries(bundle.lines);
+  if (components.length !== Object.keys(bundle.lines).length || !matchingSet(bundle.offerId, components.map((part) => ({
+    category: part.category, qty: part.qty,
+  })))) return null;
+  return { ...bundle, components };
+}
+
+export function fitsBundle(key: string, cart: Record<string, number>) {
+  const bundle = bundleEntry(key);
+  if (!bundle) return false;
+  const used = physicalCart(cart);
+  return bundle.components.every((part) => part.variant.availability !== "out" && part.variant.stock - (used[part.key] ?? 0) >= part.qty);
+}
+
 export function priceCart(cart: Record<string, number>) {
   const entries = cartEntries(cart);
   const counts = { liquids: 0, liquids1: 0 };
   for (const line of entries) {
-    const bucket = priceBucket(line.product.category);
+    const bucket = liquidGroup(line.category, line.product.brand);
     if (bucket) counts[bucket] += line.qty;
   }
   let cents = 0;
   const lines = entries.map((line) => {
-    const bucket = priceBucket(line.product.category);
-    const unitPrice = bucket ? lineUnit(line.product.category, line.variant.price, counts[bucket]) : line.variant.price;
+    const bucket = liquidGroup(line.category, line.product.brand);
+    const unitPrice = lineUnit(line.category, line.variant.price, bucket ? counts[bucket] : 0, line.product.brand);
     cents += Math.round(unitPrice * 100) * line.qty;
-    return { ...line, unitPrice, total: (Math.round(unitPrice * 100) * line.qty) / 100 };
+    return { ...line, bucket, unitPrice, total: (Math.round(unitPrice * 100) * line.qty) / 100 };
   });
-  const priced = { lines, total: cents / 100 };
-  const bundle = bundleOffer(cart);
-  if (!bundle) return priced;
-  const extraCents = lines.reduce((sum, line) => sum + (bundle.lines[line.key] ? 0 : Math.round(line.total * 100)), 0);
-  return { lines, total: (Math.round(bundle.price * 100) + extraCents) / 100 };
+  const bundles = Object.entries(cart).flatMap(([key, qty]) => {
+    const bundle = qty === 1 ? bundleEntry(key) : null;
+    return bundle ? [bundle] : [];
+  });
+  for (const bundle of bundles) cents += unitCents(bundle.price);
+  const requiresQuote = needsLiquidQuote("liquids", counts.liquids);
+  return { lines, bundles, total: cents / 100, requiresQuote };
 }
 
 export function cartMoney(cart: Record<string, number>) {
@@ -372,9 +379,14 @@ export function sanitizeCart(value: unknown): { cart: Record<string, number>; dr
   if (!value || typeof value !== "object" || Array.isArray(value)) return { cart: {}, dropped: true };
   const cart: Record<string, number> = {};
   let dropped = false;
-  for (const [key, raw] of Object.entries(value)) {
+  const entries = Object.entries(value);
+  for (const [key, raw] of entries.filter(([key]) => key.startsWith("bundle:"))) {
+    if (raw === 1 && fitsBundle(key, cart)) cart[key] = 1;
+    else dropped = true;
+  }
+  for (const [key, raw] of entries.filter(([key]) => !key.startsWith("bundle:"))) {
     const qty = typeof raw === "number" && Number.isFinite(raw) ? Math.floor(raw) : 0;
-    const next = clampLineQty(key, qty);
+    const next = clampLineQty(key, qty, cart);
     if (!next || next !== raw) dropped = true;
     if (next) cart[key] = next;
   }
@@ -391,10 +403,14 @@ export function readLooseCart(): Record<string, number> {
     for (const [key, rawQty] of Object.entries(value)) {
       const qty = typeof rawQty === "number" && Number.isFinite(rawQty) ? Math.floor(rawQty) : 0;
       const parts = key.split(":");
+      if (key.startsWith("bundle:")) {
+        if (qty === 1 && readBundleKey(key)) cart[key] = 1;
+        continue;
+      }
       if (qty < 1 || parts.length !== 2 || !parts[0] || !parts[1]) continue;
       cart[key] = qty;
     }
-    return cart;
+    return migrateLegacyBundle(cart);
   } catch {
     return {};
   }
@@ -404,7 +420,7 @@ export function readStoredCart(): { cart: Record<string, number>; dropped: boole
   try {
     const raw = localStorage.getItem(CART_KEY);
     if (!raw) return { cart: {}, dropped: false };
-    return sanitizeCart(JSON.parse(raw));
+    return sanitizeCart(readLooseCart());
   } catch {
     return { cart: {}, dropped: true };
   }
