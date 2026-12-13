@@ -56,6 +56,21 @@ const brandMedia: Array<{ test: (brand: string) => boolean; id: string }> = [
   { test: (brand) => brand === "НАБОР №4", id: "set-4" },
   { test: (brand) => brand === "НАБОР №5", id: "set-5" },
   { test: (brand) => brand === "НАБОР №6", id: "set-6" },
+  { test: (brand) => brand === "PUFFY" || brand.startsWith("PUFFY "), id: "puffy-berry-cherry" },
+  { test: (brand) => brand.startsWith("ELFLIQ"), id: "elfliq-watermelon" },
+  { test: (brand) => brand.includes("SQUID"), id: "chaser-squid-game" },
+  { test: (brand) => brand.includes("F/P") || brand.includes(" FP") || brand.endsWith(" FP"), id: "chaser-fp-barberry" },
+  { test: (brand) => brand.includes("BLACK"), id: "chaser-black" },
+  { test: (brand) => brand.includes("LIMITED EDITION") || brand.includes("SPECIAL EDITION"), id: "chaser-special" },
+  { test: (brand) => brand === "CHASER LUX" || brand.startsWith("CHASER LUX "), id: "chaser-lux-turbo-mint" },
+  { test: (brand) => brand.includes("CARTRIDGE") && brand.includes("XROS"), id: "pd-0013" },
+  { test: (brand) => brand === "VOEX" || brand.startsWith("VOEX "), id: "voex-pepper-mint" },
+  { test: (brand) => brand.startsWith("HQD"), id: "hqd-grapey" },
+  { test: (brand) => brand.startsWith("VOZOL"), id: "vozol-strawberry-ice" },
+  { test: (brand) => brand.includes("XROS 6"), id: "xros-6-mini" },
+  { test: (brand) => brand.includes("XROS 5"), id: "xros-5-mini" },
+  { test: (brand) => brand.includes("BC45000") || brand.includes("BC 45000") || brand.includes("ELF BC 45000"), id: "elf-bc-45000" },
+  { test: (brand) => brand.includes("VAPSOLO 80K"), id: "vapsolo-80k" },
 ];
 
 export function mediaByBrand(brand: string): MediaEntry | null {

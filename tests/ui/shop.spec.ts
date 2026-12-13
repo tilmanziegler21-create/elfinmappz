@@ -120,7 +120,7 @@ test("одна фотография товара не листается", async
   expect(before && after && Math.abs(before.height - after.height)).toBeLessThan(1);
 });
 
-test("смена вкуса показывает только его подтверждённое фото", async ({ page }) => {
+test("смена вкуса показывает точное фото, а у остальных — общее фото бренда", async ({ page }) => {
   await page.route("**/api/config", async (route) => {
     const response = await route.fetch();
     const json = await response.json();
@@ -151,8 +151,7 @@ test("смена вкуса показывает только его подтв�
   const blueRazz = page.getByRole("option", { name: /Blue Razz Ice/ });
   await expect(blueRazz).toContainText("18,00");
   await blueRazz.click();
-  await expect(image).toHaveCount(0);
-  await expect(page.locator(".hero-scene").getByText("Нет фото", { exact: true })).toBeVisible();
+  await expect(image).toHaveAttribute("src", "/products/elfliq-watermelon.png");
   await expect(page.locator(".product-kicker")).toHaveText("Blue Razz Ice");
   await expect(page.getByRole("button", { name: /В корзину/ })).toContainText("18,00");
 });
@@ -197,10 +196,9 @@ test("линейки CHASER не смешиваются", async ({ page }) => {
   await expect(lineCard("CHASER ULTRA")).toHaveCount(1);
   await expect(lineCard("ELFLIQ")).toHaveCount(1);
   await expect(lineCard("VOZOL")).toHaveCount(1);
-  for (const line of ["CHASER LUX", "CHASER F/P", "CHASER ULTRA"]) {
-    await expect(lineCard(line).locator("img")).toHaveCount(0);
-    await expect(lineCard(line).getByText("Нет фото")).toBeVisible();
-  }
+  await expect(lineCard("CHASER LUX").locator("img")).toHaveAttribute("src", "/assets/products/liquids/chaser-lux-turbo-mint.png");
+  await expect(lineCard("CHASER F/P").locator("img")).toHaveAttribute("src", "/assets/products/liquids/chaser-fp-barberry.png");
+  await expect(lineCard("CHASER ULTRA").getByText("Нет фото")).toBeVisible();
   await lineCard("CHASER LUX").evaluate((node) => node.scrollIntoView({ block: "start" }));
   await page.screenshot({ path: "artifacts/chaser-lines/dark-catalog.png" });
 
@@ -244,7 +242,7 @@ test("линейки CHASER не смешиваются", async ({ page }) => {
   await expect(punch).toContainText("20,00");
   await expect(punch).toContainText("· 1");
   await punch.click();
-  await expect(page.locator(".product-page .hero-scene img")).toHaveCount(0);
+  await expect(page.locator(".product-page .hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-lux-turbo-mint.png");
   await shot("artifacts/chaser-lines/dark-lux.png");
   await page.locator(".product-page").getByRole("button", { name: /В корзину/ }).click();
 
@@ -255,7 +253,7 @@ test("линейки CHASER не смешиваются", async ({ page }) => {
   expect(names[0]).toContain("Лимон");
   expect(names[0]).toContain("· 1");
   await page.getByRole("option", { name: /Лимон/ }).click();
-  await expect(page.locator(".product-page .hero-scene img")).toHaveCount(0);
+  await expect(page.locator(".product-page .hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-fp-barberry.png");
   await expect(page.locator(".product-heading")).toHaveText("CHASER F/P");
   await shot("artifacts/chaser-lines/dark-fp.png");
   await page.locator(".product-page").getByRole("button", { name: /В корзину/ }).click();
@@ -346,8 +344,8 @@ test("вкусы одной жидкости собраны в одну карт
   await expect(catalog.locator("article")).toHaveCount(8);
   await expect(card("ELFLIQ")).toContainText("2 вкуса");
   await expect(card("CHASER BLACK 50MG")).toContainText("2 вкуса");
-  for (const title of liquidTitles) {
-    await expect(card(title).getByText("Нет фото", { exact: true })).toBeVisible();
+  for (const title of ["ELFLIQ", "CHASER LUX 50MG", "CHASER F/P 50MG", "CHASER SQUID GAME 50MG"]) {
+    await expect(card(title).locator("img")).toHaveCount(1);
   }
   await expect(card("CARTRIDGE XROS")).toContainText("Cartridge 0.8Om /pack");
   await expect(card("CARTRIDGE XROS").locator("img")).toHaveAttribute("src", "/assets/products/pods/xros-08-mesh-4pcs.png");
@@ -370,7 +368,7 @@ test("вкусы одной жидкости собраны в одну карт
   expect(fp.some((item) => item.includes("Банан") && item.includes("· 1"))).toBeTruthy();
   expect(fp.some((item) => item.includes("Лимон") && item.includes("· 1"))).toBeTruthy();
   await page.getByRole("option", { name: /Лимон/ }).click();
-  await expect(page.locator(".product-page .hero-scene").getByText("Нет фото", { exact: true })).toBeVisible();
+  await expect(page.locator(".product-page .hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-fp-barberry.png");
 });
 
 test("количество меняет цену жидкостей и Chaser отдельно", async ({ page }) => {

@@ -91,7 +91,7 @@ test("баннеры главной открывают свои категори
   await expect(catalog.getByRole("tab", { name: "ELFLIQ", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
-test("фото выбранного вкуса, цвета и упаковки не переносятся на другие варианты", async ({ page }) => {
+test("точное фото варианта показывается там, где оно подтверждено, у остальных — общее фото бренда", async ({ page }) => {
   await openShop(page);
   await page.locator(".home-cats").getByRole("button", { name: "Жидкости", exact: true }).click();
   const product = page.locator(".product-page");
@@ -103,15 +103,14 @@ test("фото выбранного вкуса, цвета и упаковки �
     .then(() => page.getByRole("option", { name: option }).click());
   const back = () => product.locator(".back-btn").click();
 
-  await expect(card("ELFLIQ").getByText("Нет фото", { exact: true })).toBeVisible();
+  await expect(card("ELFLIQ").locator("img")).toHaveAttribute("src", "/products/elfliq-watermelon.png");
   await expect(card("CHASER LUX").locator("img")).toHaveAttribute("src", "/assets/products/liquids/chaser-lux-turbo-mint.png");
   await card("ELFLIQ").getByRole("button", { name: "Выбрать вкус" }).click();
-  await expect(hero.getByText("Нет фото", { exact: true })).toBeVisible();
+  await expect(hero.locator("img")).toHaveAttribute("src", "/products/elfliq-watermelon.png");
   await choose("Выбрать вкус", /Watermelon/);
   await expect(hero.locator("img")).toHaveAttribute("src", "/products/elfliq-watermelon.png");
   await choose("Выбрать вкус", /Blue Razz Ice/);
-  await expect(hero.locator("img")).toHaveCount(0);
-  await expect(hero.getByText("Нет фото", { exact: true })).toBeVisible();
+  await expect(hero.locator("img")).toHaveAttribute("src", "/products/elfliq-watermelon.png");
   await back();
 
   await card("Pepper Mint").getByRole("heading").click();
@@ -127,24 +126,24 @@ test("фото выбранного вкуса, цвета и упаковки �
   const sheet = page.getByRole("dialog", { name: "Вариант", exact: true });
   await expect(sheet.getByRole("textbox", { name: "Поиск варианта" })).toBeVisible();
   await sheet.getByRole("option", { name: /Jelly Green/ }).click();
-  await expect(hero.locator("img")).toHaveCount(0);
+  await expect(hero.locator("img")).toHaveAttribute("src", "/assets/products/pods/xros-6-mini.png");
   await expect(product.locator(".facts")).toContainText("ВариантJelly Green");
   await expect(product.locator(".facts")).not.toContainText("Вкус");
   await back();
 
   await page.getByRole("tab", { name: "Картриджи", exact: true }).click();
   await card("CARTRIDGE XROS").getByRole("button", { name: "Выбрать вариант" }).click();
-  await expect(hero.getByText("Нет фото", { exact: true })).toBeVisible();
+  await expect(hero.locator("img")).toHaveAttribute("src", "/assets/products/pods/xros-08-mesh-4pcs.png");
   await choose("Выбрать вариант", /\/pack/);
   await expect(hero.locator("img")).toHaveAttribute("src", "/assets/products/pods/xros-08-mesh-4pcs.png");
   await choose("Выбрать вариант", /\/1pc/);
-  await expect(hero.locator("img")).toHaveCount(0);
+  await expect(hero.locator("img")).toHaveAttribute("src", "/assets/products/pods/xros-08-mesh-4pcs.png");
   await expect(product.locator(".facts")).not.toContainText("Вкус");
   await back();
 
   await page.getByRole("tab", { name: "Одноразки", exact: true }).click();
   await card("VAPSOLO 80K").getByRole("heading").click();
-  await expect(hero.getByText("Нет фото", { exact: true })).toBeVisible();
+  await expect(hero.locator("img")).toHaveAttribute("src", "/assets/products/devices/vapsolo-quads-80k.png");
 });
 
 test("профиль ведёт в настроенный бот и не называет возраст проверенным", async ({ page }) => {

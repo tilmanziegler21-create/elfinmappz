@@ -5,7 +5,8 @@ import { CountBump } from "./CountBump";
 import { preloadImages } from "./ImagePreloader";
 import { isPodCategory, sectionLabel } from "./categoryRules";
 import { ProductFloatStage } from "./ProductFloatStage";
-import { mediaBySku, mediaFor } from "./productMedia";
+import { lineTitle } from "./catalogLine";
+import { mediaByBrand, mediaBySku, mediaFor } from "./productMedia";
 import { VariantBottomSheet } from "./VariantBottomSheet";
 import { addPulse, liteMotion, productTap } from "./productMotion";
 import {
@@ -121,7 +122,9 @@ export function ProductScreen({
     && !current.variants.some((item) => /\d+\s*мл/i.test(item.label));
   const demo = products.includes(current);
   const picturedVariant = variant ?? (current.variants.length === 1 ? current.variants[0] : null);
-  const media = demo ? mediaFor(current.id) : picturedVariant ? mediaBySku(picturedVariant.id, picturedVariant.label) : null;
+  const media = demo
+    ? mediaFor(current.id)
+    : (picturedVariant ? mediaBySku(picturedVariant.id, picturedVariant.label) : null) ?? mediaByBrand(lineTitle(current));
   const setNo = setNumberOf(current);
   const heroImage = setNo ? setShot(setNo, theme) : media?.image;
   const preset = media?.scene;

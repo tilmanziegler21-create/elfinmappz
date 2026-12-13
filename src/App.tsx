@@ -15,7 +15,7 @@ import { OrdersScreen } from "./OrdersScreen";
 import { CountBump } from "./CountBump";
 import { ProductScreen } from "./ProductScreen";
 import { catalogIdentity, lineTitle } from "./catalogLine";
-import { mediaBySku } from "./productMedia";
+import { mediaByBrand, mediaBySku } from "./productMedia";
 import { CART_KEY, clampLineQty, defaultVariant, euro, findProduct, fitsBundle, lineKey, lineUnit, products, quantityOffer, readLooseCart, sanitizeCart, setShelfPrices, setSheetCatalog, type Availability, type Product, type Variant } from "./products";
 import { bundleKey, clearLegacyBundle, physicalCart, readBundleKey } from "./setBundle";
 import { sectionItem, sectionList, tapSpring } from "./motion";
@@ -82,7 +82,7 @@ function productFromRows(items: SheetRow[], name: string, id?: string): Product 
   const selling = variants.filter((item) => item.stock > 0);
   const stock = selling.reduce((sum, item) => sum + item.stock, 0);
   const identity = catalogIdentity(items[0].brand || "");
-  const image = variants.length === 1 ? mediaBySku(variants[0].id, variants[0].label)?.image : undefined;
+  const image = (variants.length === 1 ? mediaBySku(variants[0].id, variants[0].label) : null)?.image ?? mediaByBrand(identity.title)?.image;
   return {
     id: id || productSlug(name),
     name,
