@@ -16,7 +16,7 @@ import { CountBump } from "./CountBump";
 import { ProductScreen } from "./ProductScreen";
 import { catalogIdentity, lineTitle } from "./catalogLine";
 import { mediaByBrand, mediaBySku } from "./productMedia";
-import { CART_KEY, clampLineQty, defaultVariant, euro, findProduct, fitsBundle, lineKey, lineUnit, products, quantityOffer, readLooseCart, sanitizeCart, setShelfPrices, setSheetCatalog, type Availability, type Product, type Variant } from "./products";
+import { CART_KEY, clampLineQty, defaultVariant, euro, findProduct, fitsBundle, lineKey, lineUnit, products, quantityOffer, readLooseCart, sanitizeCart, setShelfPrices, setSheetCatalog, setStockCounts, type Availability, type Product, type Variant } from "./products";
 import { bundleKey, clearLegacyBundle, physicalCart, readBundleKey } from "./setBundle";
 import { sectionItem, sectionList, tapSpring } from "./motion";
 import { prewarmImages } from "./ImagePreloader";
@@ -176,6 +176,7 @@ export function App() {
   const [cart, setCart] = useState<Record<string, number>>(readLooseCart);
   const [cartAdjusted, setCartAdjusted] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
+  setStockCounts(session?.user.status === "admin" || session?.user.status === "courier");
   const [authPhase, setAuthPhase] = useState<AuthPhase>("initializing");
   const [payments, setPayments] = useState<string[]>(["cash"]);
   const [botUrl, setBotUrl] = useState<string | null>(null);

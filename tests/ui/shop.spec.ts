@@ -240,7 +240,7 @@ test("линейки CHASER не смешиваются", async ({ page }) => {
   expect(names.some((item) => item.includes("Лимон") || item.includes("Energy Raspberry") || item.includes("Tripple Raspberry"))).toBeFalsy();
   const punch = page.getByRole("option", { name: /Tropic Punch/ });
   await expect(punch).toContainText("20,00");
-  await expect(punch).toContainText("· 1");
+  await expect(punch).not.toContainText("· 1");
   await punch.click();
   await expect(page.locator(".product-page .hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-lux-turbo-mint.png");
   await shot("artifacts/chaser-lines/dark-lux.png");
@@ -251,7 +251,7 @@ test("линейки CHASER не смешиваются", async ({ page }) => {
   names = await flavors();
   expect(names).toHaveLength(1);
   expect(names[0]).toContain("Лимон");
-  expect(names[0]).toContain("· 1");
+  expect(names[0]).not.toContain("· 1");
   await page.getByRole("option", { name: /Лимон/ }).click();
   await expect(page.locator(".product-page .hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-fp-barberry.png");
   await expect(page.locator(".product-heading")).toHaveText("CHASER F/P");
@@ -262,8 +262,8 @@ test("линейки CHASER не смешиваются", async ({ page }) => {
   await openLine("CHASER ULTRA");
   names = await flavors();
   expect(names).toHaveLength(2);
-  expect(names.some((item) => item.includes("Tripple Raspberry") && item.includes("· 1"))).toBeTruthy();
-  expect(names.some((item) => item.includes("Energy Raspberry") && item.includes("· 2"))).toBeTruthy();
+  expect(names.some((item) => item.includes("Tripple Raspberry"))).toBeTruthy();
+  expect(names.some((item) => item.includes("Energy Raspberry"))).toBeTruthy();
   expect(names.some((item) => item.includes("Tropic Punch") || item.includes("Лимон"))).toBeFalsy();
   await page.getByRole("option", { name: /Energy Raspberry/ }).click();
   await expect(page.locator(".product-page .hero-scene img")).toHaveCount(0);
@@ -354,8 +354,8 @@ test("вкусы одной жидкости собраны в одну карт
   await page.locator(".product-page").getByRole("button", { name: "Выбрать вкус" }).click();
   const lux = await page.getByRole("option").allTextContents();
   expect(lux).toHaveLength(2);
-  expect(lux.some((item) => item.includes("Turbo Mint") && item.includes("· 2"))).toBeTruthy();
-  expect(lux.some((item) => item.includes("Tropic Punch") && item.includes("· 2"))).toBeTruthy();
+  expect(lux.some((item) => item.includes("Turbo Mint"))).toBeTruthy();
+  expect(lux.some((item) => item.includes("Tropic Punch"))).toBeTruthy();
   expect(lux.some((item) => item.includes("Банан") || item.includes("Triple Raspberry"))).toBeFalsy();
   await page.getByRole("option", { name: /Turbo Mint/ }).click();
   await expect(page.locator(".product-page .hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-lux-turbo-mint.png");
@@ -365,8 +365,8 @@ test("вкусы одной жидкости собраны в одну карт
   await page.locator(".product-page").getByRole("button", { name: "Выбрать вкус" }).click();
   const fp = await page.getByRole("option").allTextContents();
   expect(fp).toHaveLength(2);
-  expect(fp.some((item) => item.includes("Банан") && item.includes("· 1"))).toBeTruthy();
-  expect(fp.some((item) => item.includes("Лимон") && item.includes("· 1"))).toBeTruthy();
+  expect(fp.some((item) => item.includes("Банан"))).toBeTruthy();
+  expect(fp.some((item) => item.includes("Лимон"))).toBeTruthy();
   await page.getByRole("option", { name: /Лимон/ }).click();
   await expect(page.locator(".product-page .hero-scene img")).toHaveAttribute("src", "/assets/products/liquids/chaser-fp-barberry.png");
 });

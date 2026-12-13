@@ -232,9 +232,15 @@ export const availabilityLabel: Record<Availability, string> = {
   out: "Нет",
 };
 
+let stockCounts = false;
+
+export function setStockCounts(on: boolean) {
+  stockCounts = on;
+}
+
 export function stockLine(t: (key: string) => string, availability: string, count: number) {
   if (availability === "out" || count <= 0) return t("stock.out");
-  return `${t(`stock.${availability}`)} · ${count}`;
+  return stockCounts ? `${t(`stock.${availability}`)} · ${count}` : t(`stock.${availability}`);
 }
 
 let sheetCatalog: Product[] = [];
