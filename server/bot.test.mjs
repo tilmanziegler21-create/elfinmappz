@@ -21,7 +21,7 @@ function record(id, ok, detail) {
 
 const users = new Map();
 const orders = [
-  { id: "ORD-1", user_id: "111", status: "pending", total_amount: 42.9, final_amount: 42.9, created_at: "2026-10-20T10:00:00.000Z", delivery_method: "courier", delivery_date: "2026-10-29", delivery_time: "17:30", delivery_address: "Ледяная 4", comment: "у двери", username: "client", user_name: "Клиент", user_phone: "", payment_method: "cash", courier_id: "courier-north", lines: [{ name: "ELFLIQ", variant: "Blue Razz Ice", quantity: 1 }] },
+  { id: "ORD-1", user_id: "111", status: "pending", delivery_locked: true, total_amount: 42.9, final_amount: 42.9, created_at: "2026-10-20T10:00:00.000Z", delivery_method: "courier", delivery_date: "2026-10-29", delivery_time: "17:30", delivery_address: "Ледяная 4", comment: "у двери", username: "client", user_name: "Клиент", user_phone: "", payment_method: "cash", courier_id: "courier-north", lines: [{ name: "ELFLIQ", variant: "Blue Razz Ice", quantity: 1 }] },
   { id: "ORD-2", user_id: "222", status: "pending", total_amount: 9, final_amount: 9, created_at: "2026-10-20T11:00:00.000Z", delivery_method: "pickup", delivery_date: "2026-10-30", delivery_time: "16:30", delivery_address: "", comment: "", username: "other", user_name: "Чужой", courier_id: "courier-frost", lines: [] },
 ];
 for (let i = 0; i < 9; i += 1) {
@@ -167,6 +167,11 @@ const list = await handleUpdate({ message: { message_id: 3, chat: { id: 111 }, f
 record("orders", list.send.text.includes("ORD-1") && !list.send.text.includes("ORD-2"), list.send.text);
 const hiddenOrders = await handleUpdate({ message: { message_id: 15, chat: { id: 111 }, from: { id: "111", language_code: "ru" }, text: "/orders" } }, ctx("", { ordersReady: false }));
 record("orders-no-db", hiddenOrders.send.text.includes("не подключена") && !hiddenOrders.send.text.includes("ORD-1") && !hiddenOrders.send.text.includes("42,90"), hiddenOrders.send.text);
+
+const editCard = await handleUpdate({ callback_query: { id: "cb0", data: "m:od:ORD-1", from: { id: "111", language_code: "ru" }, message: { message_id: 4, chat: { id: 111 } } } }, ctx("https://elfinmappz.onrender.com"));
+record("edit-button", editCard.edit.rows?.[0]?.[0]?.web_app?.url === "https://elfinmappz.onrender.com#/orders" && editCard.edit.rows[0][0].text.includes("Изменить"), JSON.stringify(editCard.edit.rows?.[0]));
+const noEditCard = await handleUpdate({ callback_query: { id: "cb0", data: "m:od:ORD-1", from: { id: "111", language_code: "ru" }, message: { message_id: 4, chat: { id: 111 } } } }, ctx());
+record("edit-button-no-url", !noEditCard.edit.rows?.some((row) => row.some((button) => button.web_app)), "без HTTPS-адреса кнопки нет");
 
 const foreign = await handleUpdate({ callback_query: { id: "cb1", data: "m:od:ORD-2", from: { id: "111", language_code: "ru" }, message: { message_id: 4, chat: { id: 111 } } } }, ctx());
 record("foreign-order", foreign.answer.id === "cb1" && foreign.edit.text.includes("не найден") && !foreign.edit.text.includes("other"), foreign.edit.text);

@@ -554,10 +554,39 @@ function lineView(item) {
   };
 }
 
+function editableOrder(order) {
+  const source = checkoutSource();
+  return Boolean(source) && order.stock_source === source
+    && Boolean(order.delivery_locked) && Boolean(order.stock_committed)
+    && normalizeStatus(order.status) === "pending"
+    && !Number(order.bonus_applied || 0);
+}
+
+function editItems(orderId) {
+  return orderItems(orderId).map((item) => {
+    if (Array.isArray(item.components) && item.components.length) {
+      return {
+        offerId: String(item.setOffer || ""),
+        quantity: 1,
+        label: String(item.name || ""),
+        components: item.components.map((part) => ({
+          productId: part.sku,
+          quantity: Number(part.qty),
+          label: formatLine({ brand: part.brand, name: part.name, variant: part.variant, quantity: part.qty }).title,
+        })),
+      };
+    }
+    return { productId: item.productId, quantity: Number(item.quantity), label: formatLine(lineView(item)).title };
+  });
+}
+
 function customerOrder(order) {
   const display = Number(order.display_number);
+  const editable = editableOrder(order);
   return {
     orderId: order.id,
+    editable,
+    items: editable ? editItems(order.id) : undefined,
     displayNumber: Number.isInteger(display) && display >= 1001 ? display : null,
     status: normalizeStatus(order.status),
     totalAmount: order.total_amount,
@@ -590,6 +619,8 @@ function courierOrder(order) {
   const courier = courierById(order.courier_id);
   return {
     ...customerOrder(order),
+    editable: undefined,
+    items: undefined,
     customerName: order.user_name || "",
     username: order.username || "",
     tgId: order.user_id,
@@ -623,7 +654,7 @@ function canSendOrderNotice(order) {
     && ["pending", "assigned", "picked_up"].includes(normalizeStatus(order.status));
 }
 
-async function notifyCourier(order, courier, requestId) {
+async function notifyCourier(order, courier, requestId, edit = 0) {
   if (!canSendOrderNotice(order) || !courier?.active) return null;
   const presence = tgPresence(courier?.tg_id);
   if (requestId) {
@@ -633,8 +664,8 @@ async function notifyCourier(order, courier, requestId) {
   const html = (value) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const lines = orderItems(order.id).map((item) => `• ${html(formatLine(lineView(item)).text)}`);
   const statusLabel = { pending: "Ожидает подтверждения", assigned: "Назначен", picked_up: "В пути", delivered: "Выдан", cancelled: "Отменён" }[normalizeStatus(order.status)] || "Ожидает подтверждения";
-  const text = [
-    `📦 <b>Заказ ${html(orderNumber(order))}</b>`,
+  const textFor = (heading) => [
+    heading,
     `👤 ${html(customerHandle(order.username))}`,
     `📅 ${html(order.delivery_date || "—")}`,
     `⏰ ${html(order.delivery_time || "—")}`,
@@ -643,11 +674,19 @@ async function notifyCourier(order, courier, requestId) {
     lines.join("\n"),
     `💰 По заказу: ${html(order.total_amount)} €`,
   ].filter(Boolean).join("\n");
+  const original = textFor(`📦 <b>Заказ ${html(orderNumber(order))}</b>`);
+  const text = edit ? textFor(`✏️ <b>Заказ ${html(orderNumber(order))} изменён клиентом</b>`) : original;
   const orderKey = /^[A-Za-z0-9_-]{1,40}$/.test(String(order.id || "")) ? String(order.id) : "";
-  const notice = enqueueNotice({
-    recipient: presence === "present" ? String(courier.tg_id).trim() : "",
+  const recipient = presence === "present" ? String(courier.tg_id).trim() : "";
+  const prior = edit ? db().notices.find((item) => !item.sent && item.kind === "courier" && item.order_id === order.id) : null;
+  if (prior) {
+    prior.text = original;
+    bindNoticeRecipient(prior, recipient);
+  }
+  const notice = prior || enqueueNotice({
+    recipient,
     text,
-    orderId: order.id,
+    orderId: edit ? `${order.id}:e${edit}` : order.id,
     kind: "courier",
   });
   await trySendNotice(notice, async (item) => {
@@ -1414,6 +1453,173 @@ app.post("/api/order/confirm", beginOrderTrace, refuseEphemeralOrders, requireAu
   res.status(result.status).json(result.payload);
 });
 
+function lineTotals(lines) {
+  const totals = new Map();
+  for (const { sku, qty } of lines) totals.set(sku, (totals.get(sku) || 0) + Number(qty));
+  return totals;
+}
+
+function sameTotals(left, right) {
+  return left.size === right.size && [...left].every(([sku, qty]) => right.get(sku) === qty);
+}
+
+function itemSignature(items) {
+  return JSON.stringify(items.map((item) => [
+    item.setOffer || item.productId,
+    Number(item.quantity),
+    (item.components || []).map((part) => [part.sku, Number(part.qty)]),
+  ]).sort());
+}
+
+async function applyEdit(req, order, items) {
+  if (!editableOrder(order)) return { status: 409, payload: { error: "ORDER_NOT_EDITABLE" } };
+  const catalog = req.orderCatalog;
+  const before = linesOf(order.id);
+  const oldTotals = lineTotals(before);
+  const rows = catalog.source === "fixtures"
+    ? catalog.products.map((row) => (oldTotals.has(row.sku) ? { ...row, active: true } : row))
+    : catalog.products;
+  const result = orderLines(items, "", rows, (sku) => partFree(catalog.products, sku, order.id) + (oldTotals.get(sku) || 0), {
+    fixtureVariants: catalog.source === "fixtures",
+  });
+  if (result.error) return { status: result.status, payload: { error: result.error } };
+  const { normalized } = result;
+  const tiers = catalog.source === "sheets" ? shelfPrices : null;
+  const priced = priceOrder(normalized, tiers, order.promo_code || "", { deferred_discount: 0 }, db().promos);
+  if (!priced.ok) return { status: 400, payload: { error: priced.error } };
+  const expected = req.body?.expectedTotal;
+  if (expected !== undefined && !(typeof expected === "number" && Math.round(expected * 100) === Math.round(priced.total * 100))) {
+    return { status: 409, payload: { error: "PRICE_CHANGED", totalAmount: priced.total } };
+  }
+  const next = normalized.flatMap((item) => (item.components?.length
+    ? item.components.map((part) => ({ sku: part.sku, qty: Number(part.qty) }))
+    : [{ sku: item.productId, qty: Number(item.quantity) }]));
+  const newTotals = lineTotals(next);
+  const reply = (changed, telegram = false) => ({
+    status: 200,
+    payload: {
+      success: true,
+      changed,
+      orderId: order.id,
+      displayNumber: Number.isInteger(Number(order.display_number)) ? Number(order.display_number) : null,
+      totalAmount: order.total_amount,
+      finalAmount: order.final_amount ?? null,
+      telegram,
+    },
+  });
+  if (sameTotals(oldTotals, newTotals) && itemSignature(orderItems(order.id)) === itemSignature(normalized) && money(order.total_amount) === money(priced.total)) {
+    return reply(false);
+  }
+  const move = db().stockMoves.find((item) => item.id === `commit:${order.id}`);
+  if (!move || move.status !== "applied") return { status: 409, payload: { error: "ORDER_NOT_EDITABLE" } };
+
+  const stockDelta = [...new Set([...oldTotals.keys(), ...newTotals.keys()])]
+    .map((sku) => ({ sku, qty: (newTotals.get(sku) || 0) - (oldTotals.get(sku) || 0) }))
+    .filter((line) => line.qty !== 0);
+  const backup = {
+    items: db().items.filter((item) => item.order_id === order.id),
+    moveLines: move.lines,
+    fields: ["total_amount", "subtotal_amount", "discount_amount", "final_amount", "edit_count", "edited_at"].map((name) => [name, order[name], Object.hasOwn(order, name)]),
+  };
+  const apply = (lines, items, fields) => {
+    db().items = db().items.filter((item) => item.order_id !== order.id).concat(items);
+    move.lines = lines;
+    for (const [name, value, had] of fields) {
+      if (had) order[name] = value;
+      else delete order[name];
+    }
+  };
+  if (catalog.source === "fixtures") adjustStock(stockDelta, -1);
+  const count = Number(order.edit_count || 0) + 1;
+  apply(next, normalized.map((item) => ({ order_id: order.id, ...item })), [
+    ["total_amount", priced.total, true],
+    ["subtotal_amount", priced.subtotal, true],
+    ["discount_amount", priced.discount, true],
+    ["final_amount", order.final_amount != null && order.final_amount !== "" ? priced.total : order.final_amount, true],
+    ["edit_count", count, true],
+    ["edited_at", new Date().toISOString(), true],
+  ]);
+  upsertOrderRow({
+    order_id: order.id,
+    total_amount: priced.total,
+    subtotal_amount: priced.subtotal,
+    discount_amount: priced.discount,
+    ...(order.final_amount != null && order.final_amount !== "" ? { final_amount: String(priced.total) } : {}),
+    item_count: String(normalized.length),
+    items_json: JSON.stringify(normalized),
+  }, { persist: false });
+  try {
+    await persist();
+  } catch (error) {
+    console.error("Order edit persist failed:", error?.code || error?.message || "error");
+    if (catalog.source === "fixtures") adjustStock(stockDelta, 1);
+    apply(backup.moveLines, backup.items, backup.fields);
+    upsertOrderRow({
+      order_id: order.id,
+      total_amount: order.total_amount,
+      subtotal_amount: order.subtotal_amount,
+      discount_amount: order.discount_amount,
+      ...(order.final_amount != null && order.final_amount !== "" ? { final_amount: String(order.final_amount) } : {}),
+      item_count: String(backup.items.length),
+      items_json: JSON.stringify(backup.items.map(({ order_id, ...item }) => item)),
+    }, { persist: false });
+    return { status: 500, payload: { error: "Order was not saved" } };
+  }
+  let notice = null;
+  try {
+    const courier = await courierRecord(order.courier_id);
+    notice = await notifyCourier(order, courier, req.orderTraceId, count);
+  } catch (error) {
+    console.error("Order edit notice failed:", error?.code || error?.message || "error");
+  }
+  return reply(true, Boolean(notice?.sent));
+}
+
+app.post("/api/order/edit", beginOrderTrace, refuseEphemeralOrders, requireAuth, requireOrderGate, async (req, res) => {
+  const order = own(db().orders, req.body?.orderId);
+  const items = req.body?.items;
+  if (!order) {
+    mark(req, "ORDER_VALIDATED", "ORDER_NOT_FOUND");
+    return res.status(404).json({ error: "Order not found" });
+  }
+  if (order.user_id !== req.user.tg_id) {
+    mark(req, "ORDER_VALIDATED", "FORBIDDEN");
+    return res.status(403).json({ error: "Forbidden" });
+  }
+  if (!Array.isArray(items) || items.length === 0 || items.length > 50) {
+    mark(req, "ORDER_VALIDATED", "INVALID_ORDER");
+    return res.status(400).json({ error: items?.length === 0 ? "EMPTY_ORDER" : "Invalid order data" });
+  }
+  if (!acceptState(res, req.orderTraceId)) return;
+  const headerKey = String(req.headers["idempotency-key"] || "").trim().slice(0, 128);
+  const key = headerKey ? `${req.user.tg_id}:edit:${order.id}:${headerKey}` : "";
+  const fingerprint = crypto.createHash("sha256").update(JSON.stringify([order.id, items, req.body?.expectedTotal ?? null])).digest("hex");
+  let result;
+  try {
+    result = await withOrderLock(order.id, async () => {
+      const existing = key ? own(db().orderIdempotency, key) : null;
+      if (existing?.payload) {
+        return existing.fingerprint && existing.fingerprint !== fingerprint
+          ? { status: 409, payload: { error: "IDEMPOTENCY_CONFLICT" } }
+          : { status: 200, payload: existing.payload };
+      }
+      const done = await applyEdit(req, order, items);
+      if (done.status === 200 && key) {
+        db().orderIdempotency[key] = { payload: done.payload, fingerprint, expiresAt: Date.now() + 10 * 60 * 1000 };
+        await persist();
+      }
+      return done;
+    });
+    await whenPersisted();
+  } catch (error) {
+    console.error("Order edit failed:", error?.code || error?.message || "error");
+    mark(req, "ORDER_PERSISTED", "PERSIST_FAILED");
+    return res.status(500).json({ error: "Order was not saved" });
+  }
+  mark(req, "ORDER_VALIDATED", result.status === 200 ? "ok" : String(result.payload?.error || "EDIT_REJECTED").replace(/[^A-Z0-9_]/g, "").slice(0, 40) || "EDIT_REJECTED");
+  res.status(result.status).json(result.payload);
+});
+
 app.post("/api/order/payment", refuseEphemeralOrders, requireAuth, (req, res) => {
   const orderId = String(req.body?.orderId || "");
   const order = own(db().orders, orderId);
@@ -1977,7 +2183,8 @@ async function sendStoredNotice(item) {
   if ((kind === "courier" || kind === "relay") && !canSendOrderNotice(own(db().orders, String(item.order_id || "").split(":")[0]))) {
     return { ok: false, code: "ORDERS_UNAVAILABLE" };
   }
-  const orderKey = kind === "courier" && /^[A-Za-z0-9_-]{1,40}$/.test(String(item.order_id || "")) ? String(item.order_id) : "";
+  const noticeOrder = String(item.order_id || "").split(":")[0];
+  const orderKey = kind === "courier" && /^[A-Za-z0-9_-]{1,40}$/.test(noticeOrder) ? noticeOrder : "";
   const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },

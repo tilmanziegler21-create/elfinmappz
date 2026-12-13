@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useI18n } from "./i18n";
+import { errorText } from "./errorText";
 
 export type ClubView = "club" | "gifts" | "perks" | "invite" | "history";
 
@@ -66,7 +67,7 @@ export function ClubMenu({
       await onRefer(code);
       setCode("");
     } catch (reason) {
-      setHold(reason instanceof Error ? reason.message : t("club.referMiss"));
+      setHold(reason instanceof Error ? errorText(reason.message, t) : t("club.referMiss"));
     }
   }
 

@@ -291,6 +291,10 @@ export function findProduct(id: string) {
   return sheetCatalog.find((item) => item.id === id) ?? products.find((item) => item.id === id) ?? null;
 }
 
+export function catalogVariants() {
+  return (sheetCatalog.length ? sheetCatalog : products).flatMap((product) => product.variants.map((variant) => ({ product, variant })));
+}
+
 export function defaultVariant(product: Product) {
   return product.variants.find((item) => item.availability !== "out" && item.stock > 0) ?? null;
 }

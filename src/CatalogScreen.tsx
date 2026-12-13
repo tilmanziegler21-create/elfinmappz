@@ -11,6 +11,7 @@ import { readSaved, SAVED_EVENT, writeSaved } from "./saved";
 import { useI18n } from "./i18n";
 import { setNumberOf, setShot } from "./setCopy";
 import { SetBuilder } from "./SetBuilder";
+import { flavorText } from "./lineLabel";
 import { useTheme } from "./theme";
 
 const sections = ["Все", "Жидкости", "Наборы", "POD", "Картриджи", "Устройства"] as const;
@@ -50,7 +51,7 @@ function hardwareOptions(category: string) {
 export function productSummary(item: Product, t: (key: string, values?: { count: number }) => string) {
   return hardwareOptions(item.category) && item.variants.length > 1
     ? t("product.variantCount", { count: item.variants.length })
-    : item.flavor;
+    : flavorText(item.flavor, t);
 }
 
 export function Catalog({

@@ -25,6 +25,7 @@ import { physicalCart } from "./setBundle";
 import { tapSpring } from "./motion";
 import { readSaved, SAVED_EVENT, writeSaved } from "./saved";
 import { moneyLocale, useI18n } from "./i18n";
+import { flavorText } from "./lineLabel";
 import { setNumberOf, setShot } from "./setCopy";
 import { useTheme } from "./theme";
 
@@ -186,7 +187,7 @@ export function ProductScreen({
         </motion.div>
 
         <div className="product-copy">
-          <p className="product-kicker">{setNo ? t(`set.${setNo}.line`) : (hardware || flavorChoice) && variantLabel !== "—" ? variantLabel : current.flavor}</p>
+          <p className="product-kicker">{setNo ? t(`set.${setNo}.line`) : (hardware || flavorChoice) && variantLabel !== "—" ? variantLabel : flavorText(current.flavor, t)}</p>
           <div className="product-title-row">
             <h2 className="product-heading">{setNo ? t(`set.${setNo}.title`) : current.name}</h2>
             <button
@@ -285,7 +286,7 @@ export function ProductScreen({
               <div className="fact"><span>{t("product.variant")}</span><strong>{variantLabel}</strong></div>
             ) : (
               <>
-                <div className="fact"><span>{t("product.flavor")}</span><strong>{setNo ? t(`set.${setNo}.line`) : flavorChoice ? variantLabel : current.flavor}</strong></div>
+                <div className="fact"><span>{t("product.flavor")}</span><strong>{setNo ? t(`set.${setNo}.line`) : flavorChoice ? variantLabel : flavorText(current.flavor, t)}</strong></div>
                 {flavorChoice ? null : <div className="fact"><span>{t("product.volume")}</span><strong>{variantLabel}</strong></div>}
               </>
             )}

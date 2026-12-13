@@ -88,3 +88,31 @@ for (const width of [320, 360, 390, 430]) {
     await expect(nav.getByRole("button", { name: "Warenkorb" })).toBeVisible();
   });
 }
+
+for (const [code, expected, notExpected] of [["en", "2 flavors", "вкуса"], ["de", "2 Sorten", "вкуса"], ["uk", "2 смаки", "вкуса"], ["ru", "2 вкуса", "flavors"]] as const) {
+  test(`счётчик вкусов в каталоге на языке ${code}`, async ({ page }) => {
+    await page.addInitScript((lang) => {
+      sessionStorage.setItem("elfin-age", "ok");
+      localStorage.setItem("elfin-lang", lang);
+      localStorage.setItem("elfin-lang-manual", "1");
+    }, code);
+    await page.route("**/api/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/config") return route.fulfill({ json: { city: "HH", catalog: "sheets", devAuth: true, ordersAvailable: true, paymentMethods: ["cash"] } });
+      if (path === "/api/auth/dev") return route.fulfill({ json: { token: "qa", city: "HH", user: { tgId: "123456789", username: "qa", firstName: "QA", status: "customer" } } });
+      if (path === "/api/catalog") {
+        return route.fulfill({ json: { source: "sheets", products: [
+          { sku: "QA-1", name: "QA Frost", category: "liquids", brand: "ELFLIQ", price: 18, stock: 8, active: true },
+          { sku: "QA-2", name: "QA Berry", category: "liquids", brand: "ELFLIQ", price: 18, stock: 8, active: true },
+        ] } });
+      }
+      return route.fulfill({ status: 404, json: {} });
+    });
+    await page.goto("/");
+    await expect(page.locator(".splash")).toHaveCount(0);
+    await page.getByRole("navigation").getByRole("button").nth(1).click();
+    const flavor = page.locator("article[data-card=catalog] .product-flavor").first();
+    await expect(flavor).toHaveText(expected);
+    await expect(flavor).not.toContainText(notExpected);
+  });
+}

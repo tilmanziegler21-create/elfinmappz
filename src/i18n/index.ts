@@ -46,9 +46,23 @@ export function moneyLocale(lang: Lang) {
   return "ru-RU";
 }
 
+function pluralIndex(lang: Lang, count: number) {
+  if (lang === "ru" || lang === "uk") {
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    if (mod10 === 1 && mod100 !== 11) return 0;
+    return mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? 1 : 2;
+  }
+  return count === 1 ? 0 : 1;
+}
+
 export function translate(lang: Lang, key: string, vars?: Record<string, string | number>) {
-  const template = packs[lang][key] ?? packs.ru[key] ?? key;
+  let template = packs[lang][key] ?? packs.ru[key] ?? key;
   if (!vars) return template;
+  if (typeof vars.count === "number" && template.includes("|")) {
+    const forms = template.split("|");
+    template = forms[Math.min(pluralIndex(lang, vars.count), forms.length - 1)];
+  }
   return template.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(vars[name] ?? ""));
 }
 

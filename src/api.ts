@@ -25,8 +25,18 @@ export type ApiCourier = {
   slots: string[];
 };
 
+export type ApiEditItem = {
+  productId?: string;
+  offerId?: string;
+  quantity: number;
+  label: string;
+  components?: { productId: string; quantity: number; label: string }[];
+};
+
 export type ApiOrder = {
   orderId: string;
+  editable?: boolean;
+  items?: ApiEditItem[];
   displayNumber?: number | null;
   status: string;
   totalAmount: number;

@@ -5560,3 +5560,92 @@ a.btn {
 [data-theme="light"] .mist {
   background: radial-gradient(closest-side, rgba(255, 255, 255, 0.7), transparent 70%);
 }
+
+.order-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--frost);
+}
+
+.order-edit h3 {
+  margin: 0;
+  color: var(--royal);
+  font-size: 16px;
+}
+
+.order-edit-hint,
+.order-edit-note,
+.order-edit-total,
+.order-edit-saved {
+  margin: 0;
+  font-size: 13px;
+}
+
+.order-edit-hint {
+  color: var(--muted);
+}
+
+.order-edit-note {
+  color: #9a4a4a;
+}
+
+.order-edit-total {
+  color: var(--royal);
+  font-weight: 700;
+}
+
+.order-edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.order-edit-name {
+  display: flex;
+  flex: 1 1 140px;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.order-edit-name small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.order-edit-qty {
+  min-width: 56px;
+  text-align: center;
+  font-weight: 700;
+  color: var(--royal);
+}
+
+.order-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.order-edit-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

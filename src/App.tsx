@@ -24,6 +24,7 @@ import { languageName, languages, useI18n, type Lang } from "./i18n";
 import { setNumberOf, setShot } from "./setCopy";
 import { ClubMenu, type ClubData, type ClubView } from "./ClubMenu";
 import { useTheme } from "./theme";
+import { flavorText } from "./lineLabel";
 
 type Screen = "home" | "catalog" | "cart" | "orders" | "profile" | "checkout" | "courier" | "admin";
 
@@ -53,10 +54,7 @@ type SheetRow = {
 };
 
 function flavorCount(count: number) {
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  const word = mod10 === 1 && mod100 !== 11 ? "вкус" : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "вкуса" : "вкусов";
-  return `${count} ${word}`;
+  return `#flavors:${count}`;
 }
 
 function productSlug(name: string) {
@@ -347,6 +345,7 @@ export function App() {
       const hash = window.location.hash;
       if (hash === "#/courier" && (session.user.status === "courier" || session.user.status === "admin")) setScreen("courier");
       if (hash === "#/admin" && session.user.status === "admin") setScreen("admin");
+      if (hash === "#/orders") setScreen("orders");
     };
     open();
     window.addEventListener("hashchange", open);
@@ -744,7 +743,7 @@ export function App() {
                   current={active}
                   onClick={() => {
                     const hash = window.location.hash;
-                    if (hash === "#/courier" || hash === "#/admin" || hash.startsWith("#product/")) {
+                    if (hash === "#/courier" || hash === "#/admin" || hash === "#/orders" || hash.startsWith("#product/")) {
                       window.history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
                     }
                     if (productId) {
@@ -983,7 +982,7 @@ function Home({
                 <HomeArt item={hit.item} theme={theme} />
                 <span className="hit-copy">
                   <span className="product-name">{hit.step.qty} {lineTitle(hit.item)}</span>
-                  <span className="product-flavor">{hit.item.flavor}</span>
+                  <span className="product-flavor">{flavorText(hit.item.flavor, t)}</span>
                   <span className="product-price">
                     {hit.step.full > hit.step.total ? <s>{euro(hit.step.full)}</s> : null}
                     <strong>{euro(hit.step.total)}</strong>

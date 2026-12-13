@@ -4,8 +4,10 @@ import { moneyLocale, useI18n } from "./i18n";
 import { courierChatLink } from "./telegram";
 import { EmptyState } from "./EmptyState";
 import { positionWord } from "./orders";
-import { customerHandle, formatLine, orderNumber } from "./lineLabel";
+import { formatLine, orderNumber } from "./lineLabel";
+import { errorText } from "./errorText";
 import { euro } from "./products";
+import { OrderEdit } from "./OrderEdit";
 
 export function OrdersScreen({
   token,
@@ -26,6 +28,8 @@ export function OrdersScreen({
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -36,7 +40,7 @@ export function OrdersScreen({
         if (alive) setOrders(data.orders);
       })
       .catch((reason: Error) => {
-        if (alive) setError(reason.message);
+        if (alive) setError(errorText(reason.message, t));
       });
     return () => {
       alive = false;
@@ -81,7 +85,7 @@ export function OrdersScreen({
               <h2>{t("orders.order", { id: orderNumber(order) })}</h2>
               <span className={`order-status is-${order.status}`}>{t(`status.${order.status}`)}</span>
             </button>
-            <p>{order.handle || customerHandle(order.username)}</p>
+            <p>{order.username ? `@${order.username}` : t("orders.noUsername")}</p>
             <p>{order.lines.length} {positionWord(order.lines.length, lang)}, {order.units} {t("orders.pieces")} · {euro(order.finalAmount ?? order.totalAmount, money)}</p>
             <p>{order.time || t("orders.noTime")}</p>
             {order.place ? <p>{method || t("checkout.fulfillment")} · {order.place}</p> : null}
@@ -104,6 +108,22 @@ export function OrdersScreen({
                 <p>{[order.date, order.time].filter(Boolean).join(" ") || t("orders.noTime")}</p>
                 {method ? <p>{method}</p> : null}
                 {order.courierId ? <p>{t("orders.courier", { name: courier?.name || order.courierId })}</p> : null}
+                {savedId === order.orderId ? <p className="order-edit-saved" role="status">{t("edit.saved")}</p> : null}
+                {order.editable && order.items && editId !== order.orderId ? (
+                  <button type="button" className="btn btn-primary choice-btn" onClick={() => { setSavedId(null); setEditId(order.orderId); }}>{t("orders.edit")}</button>
+                ) : null}
+                {order.editable && order.items && editId === order.orderId ? (
+                  <OrderEdit
+                    order={order}
+                    token={token}
+                    city={city}
+                    onClose={(result) => {
+                      setEditId(null);
+                      if (result === "saved") setSavedId(order.orderId);
+                      if (result !== "closed") setReload((value) => value + 1);
+                    }}
+                  />
+                ) : null}
                 {["pending", "assigned", "picked_up", "buffer"].includes(order.status) && courierChatLink(order.writeCourier, botUrl) ? (
                   <a className="btn btn-ghost choice-btn" href={courierChatLink(order.writeCourier, botUrl)} target="_blank" rel="noopener noreferrer">{t("checkout.write")}</a>
                 ) : null}

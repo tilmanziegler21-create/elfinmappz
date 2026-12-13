@@ -29,10 +29,15 @@ export function formatLine(item: { brand?: string; name?: string; variant?: stri
   return { title, qty: count, text: `${title} × ${count}` };
 }
 
+export function flavorText(value: string, t: (key: string, vars?: { count: number }) => string) {
+  const count = /^#flavors:(\d+)$/.exec(value)?.[1];
+  return count ? t("catalog.flavorCount", { count: Number(count) }) : value;
+}
+
 export function cartTitle(product: { brand?: string; name?: string; flavor?: string; productLine?: string }, variant: { label?: string }) {
   const label = clean(variant?.label);
   const volume = /^\d+\s*мл$/i.test(label);
-  const flavor = volume ? clean(product?.flavor) || label : label;
+  const flavor = volume ? (clean(product?.flavor).startsWith("#flavors:") ? "" : clean(product?.flavor)) || label : label;
   return formatLine({ brand: lineTitle(product), name: flavor, variant: volume ? label : "" }).title;
 }
 

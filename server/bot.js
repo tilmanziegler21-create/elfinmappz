@@ -165,7 +165,12 @@ async function orderDetail(user, ctx, orderId) {
     "",
     ...items.map((item) => formatLine(item).text),
   ];
-  return view(lines.join("\n"), [[{ text: t(lang, "back"), callback_data: "m:orders:0" }]]);
+  const url = httpsUrl(ctx.miniAppUrl);
+  const editable = url && order.status === "pending" && order.delivery_locked && !Number(order.bonus_applied || 0);
+  return view(lines.join("\n"), [
+    ...(editable ? [[{ text: t(lang, "editOrder"), web_app: { url: `${url.split("#")[0]}#/orders` } }]] : []),
+    [{ text: t(lang, "back"), callback_data: "m:orders:0" }],
+  ]);
 }
 
 async function profileView(user, ctx) {
