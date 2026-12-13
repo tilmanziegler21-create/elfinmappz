@@ -124,7 +124,7 @@ export function ProductScreen({
   const picturedVariant = variant ?? (current.variants.length === 1 ? current.variants[0] : null);
   const media = demo
     ? mediaFor(current.id)
-    : (picturedVariant ? mediaBySku(picturedVariant.id, picturedVariant.label) : null) ?? mediaByBrand(lineTitle(current));
+    : (picturedVariant ? mediaBySku(picturedVariant.id, picturedVariant.label) : null) ?? mediaByBrand(lineTitle(current), current.id);
   const setNo = setNumberOf(current);
   const heroImage = setNo ? setShot(setNo, theme) : media?.image;
   const preset = media?.scene;

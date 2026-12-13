@@ -132,5 +132,21 @@
     "scene": "device-float",
     "accent": "cold",
     "category": "devices"
+  },
+  "voex-bottle": {
+    "sku": "",
+    "image": "/assets/products/liquids/voex-bottle.png",
+    "imageType": "transparent",
+    "scene": "liquid-float",
+    "accent": "cold",
+    "category": "liquids"
+  },
+  "elfbar-duke": {
+    "sku": "",
+    "image": "/assets/products/devices/elfbar-duke.png",
+    "imageType": "transparent",
+    "scene": "device-float",
+    "accent": "frost",
+    "category": "devices"
   }
 }

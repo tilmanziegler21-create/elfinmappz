@@ -56,6 +56,7 @@ const brandMedia: Array<{ test: (brand: string) => boolean; id: string }> = [
   { test: (brand) => brand === "НАБОР №4", id: "set-4" },
   { test: (brand) => brand === "НАБОР №5", id: "set-5" },
   { test: (brand) => brand === "НАБОР №6", id: "set-6" },
+  { test: (brand) => brand.includes("DUKE"), id: "elfbar-duke" },
   { test: (brand) => brand === "PUFFY" || brand.startsWith("PUFFY "), id: "puffy-berry-cherry" },
   { test: (brand) => brand.startsWith("ELFLIQ"), id: "elfliq-watermelon" },
   { test: (brand) => brand.includes("SQUID"), id: "chaser-squid-game" },
@@ -64,7 +65,7 @@ const brandMedia: Array<{ test: (brand: string) => boolean; id: string }> = [
   { test: (brand) => brand.includes("LIMITED EDITION") || brand.includes("SPECIAL EDITION"), id: "chaser-special" },
   { test: (brand) => brand === "CHASER LUX" || brand.startsWith("CHASER LUX "), id: "chaser-lux-turbo-mint" },
   { test: (brand) => brand.includes("CARTRIDGE") && brand.includes("XROS"), id: "pd-0013" },
-  { test: (brand) => brand === "VOEX" || brand.startsWith("VOEX "), id: "voex-pepper-mint" },
+  { test: (brand) => brand === "VOEX" || brand.startsWith("VOEX "), id: "voex-bottle" },
   { test: (brand) => brand.startsWith("HQD"), id: "hqd-grapey" },
   { test: (brand) => brand.startsWith("VOZOL"), id: "vozol-strawberry-ice" },
   { test: (brand) => brand.includes("XROS 6"), id: "xros-6-mini" },
@@ -73,7 +74,9 @@ const brandMedia: Array<{ test: (brand: string) => boolean; id: string }> = [
   { test: (brand) => brand.includes("VAPSOLO 80K"), id: "vapsolo-80k" },
 ];
 
-export function mediaByBrand(brand: string): MediaEntry | null {
+export function mediaByBrand(brand: string, productId = ""): MediaEntry | null {
+  // Pepper Mint has its own (unconfirmed) artwork; the VOEX cover is a different flavour.
+  if (productId === "voex-pepper-mint") return null;
   const value = brand.trim().toUpperCase().replace(/\s+/g, " ");
   const match = brandMedia.find((item) => item.test(value));
   return match ? mediaFor(match.id) : null;

@@ -15,7 +15,7 @@ type PickId = { productId: string; id: string };
 
 function picture(product: Product | null) {
   if (!product) return "";
-  return product.catalogImage || mediaByBrand(lineTitle(product))?.image || mediaByBrand(product.brand || "")?.image || "";
+  return product.catalogImage || mediaByBrand(lineTitle(product), product.id)?.image || mediaByBrand(product.brand || "", product.id)?.image || "";
 }
 
 function shotFor(product: Product, variantId: string) {

@@ -82,7 +82,7 @@ function productFromRows(items: SheetRow[], name: string, id?: string): Product 
   const selling = variants.filter((item) => item.stock > 0);
   const stock = selling.reduce((sum, item) => sum + item.stock, 0);
   const identity = catalogIdentity(items[0].brand || "");
-  const image = (variants.length === 1 ? mediaBySku(variants[0].id, variants[0].label) : null)?.image ?? mediaByBrand(identity.title)?.image;
+  const image = (variants.length === 1 ? mediaBySku(variants[0].id, variants[0].label) : null)?.image ?? mediaByBrand(identity.title, id)?.image;
   return {
     id: id || productSlug(name),
     name,
