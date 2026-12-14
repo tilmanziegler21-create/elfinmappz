@@ -394,10 +394,9 @@ export function App() {
         setCouriers(Array.isArray(data.couriers) ? data.couriers : []);
         setDelivery({ date, available: Boolean(date) && data.ordersAvailable === true });
       } catch {
-        if (alive) {
-          setCouriers([]);
-          setDelivery({ date: "", available: false });
-        }
+        // A failed refresh must not wipe a schedule the customer is already using.
+        if (!alive) return;
+        setDelivery((current) => (current.date ? current : { date: "", available: false }));
       } finally {
         loading = false;
       }

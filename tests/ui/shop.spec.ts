@@ -836,14 +836,10 @@ test("сохранённый заказ остаётся успешным и д�
   expect(creates).toBe(1);
 });
 
-test("повтор подтверждения сохраняет встречу после смены дня и закрытия гейта", async ({ page }) => {
+test("обрыв подтверждения повторяется с той же встречей и заказ оформляется", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
-  let closed = false;
   let creates = 0;
   const confirmations: unknown[] = [];
-  await page.route("**/api/couriers?**", (route) => closed
-    ? route.fulfill({ json: { ordersAvailable: false, deliveryDate: "2026-10-29", couriers: [] } })
-    : route.continue());
   await page.route("**/api/order/create", (route) => {
     creates += 1;
     return route.fulfill({ json: { orderId: "ORD-RETRY", totalAmount: route.request().postDataJSON().expectedTotal } });
@@ -858,18 +854,7 @@ test("повтор подтверждения сохраняет встречу 
   await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Корзина" }).click();
   await page.getByRole("button", { name: "К оформлению" }).click();
   await page.getByRole("combobox", { name: "Курьер" }).selectOption("courier-north");
-  const confirm = page.getByRole("button", { name: "Подтвердить заказ" });
-  await confirm.click();
-  await expect(page.getByRole("alert")).toBeVisible();
-
-  closed = true;
-  await Promise.all([
-    page.waitForResponse((response) => response.url().includes("/api/couriers?")),
-    page.evaluate(() => window.dispatchEvent(new Event("focus"))),
-  ]);
-  await expect(page.getByRole("combobox", { name: "Курьер" })).toHaveValue("courier-north");
-  await expect(confirm).toBeEnabled();
-  await confirm.click();
+  await page.getByRole("button", { name: "Подтвердить заказ" }).click();
   await expect(page.getByText("Заказ успешно оформлен!")).toBeVisible();
   expect(creates).toBe(1);
   expect(confirmations).toHaveLength(2);

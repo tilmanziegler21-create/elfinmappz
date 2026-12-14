@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { CrystalIllustration } from "./CrystalIllustration";
 import { EmptyState } from "./EmptyState";
@@ -129,10 +129,12 @@ export function CheckoutScreen({
 
   function setTime(next: string) {
     setSelection({ date: selection.date, time: next });
+    setError(null);
   }
 
   function chooseDay(date: string) {
     setSelection({ date, time: days.find((item) => item.date === date)?.slots[0] ?? "" });
+    setError(null);
   }
 
   function chooseCourier(id: string) {
@@ -140,7 +142,13 @@ export function CheckoutScreen({
     const first = next ? courierDays(next, deliveryDate).find((item) => item.slots.length > 0) : undefined;
     setCourierId(id);
     setSelection({ date: first?.date ?? "", time: first?.slots[0] ?? "" });
+    setError(null);
   }
+
+  useEffect(() => {
+    if (retryMeeting || !selection.time || time) return;
+    setError(t("checkout.needTime"));
+  }, [retryMeeting, selection.time, time, t]);
 
   function dayLabel(date: string) {
     const index = days.findIndex((item) => item.date === date);
@@ -204,9 +212,20 @@ export function CheckoutScreen({
     const current = attempt.current?.snapshot === snapshot ? attempt.current : savedAttempt(snapshot);
     attempt.current = current;
     let orderConfirmed = false;
+    const onceMore = async <T,>(run: () => Promise<T>): Promise<T> => {
+      try {
+        return await run();
+      } catch (reason) {
+        const message = reason instanceof Error ? reason.message : "";
+        if (message !== "Сервер не ответил." && message !== "ORDERS_UNAVAILABLE" && message !== "ORDER_IN_PROGRESS") throw reason;
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        return run();
+      }
+    };
     try {
-      if (!current.created) {
-        const created = await api<CreatedOrder>("/api/order/create", {
+      let placed = current.created;
+      if (!placed) {
+        const created = await onceMore(() => api<CreatedOrder>("/api/order/create", {
           method: "POST",
           token,
           headers: { "Idempotency-Key": current.key, "x-request-id": current.key },
@@ -216,22 +235,23 @@ export function CheckoutScreen({
             expectedTotal: total,
             items,
           },
-        });
+        }));
         if (!created.orderId || !Number.isFinite(created.totalAmount)) throw new Error("INVALID_ORDER_RESPONSE");
         current.created = created;
+        placed = created;
         if (Math.round(created.totalAmount * 100) !== Math.round(total * 100)) {
           throw new ApiError("PRICE_CHANGED", { totalAmount: created.totalAmount });
         }
       }
-      setQuotedTotal({ snapshot, total: current.created.totalAmount });
+      setQuotedTotal({ snapshot, total: placed.totalAmount });
       current.meeting = meeting;
       storeAttempt(current);
-      const confirmed = await api<{ telegram?: boolean; displayNumber?: number | null; writeCourier?: { url?: string; start?: string } }>("/api/order/confirm", {
+      const confirmed = await onceMore(() => api<{ telegram?: boolean; displayNumber?: number | null; writeCourier?: { url?: string; start?: string } }>("/api/order/confirm", {
         method: "POST",
         token,
         headers: { "x-request-id": current.key },
         body: {
-          orderId: current.created.orderId,
+          orderId: placed.orderId,
           city,
           deliveryMethod: meeting.method,
           courier_id: meeting.courierId,
@@ -239,19 +259,19 @@ export function CheckoutScreen({
           delivery_time: meeting.time,
           courierData: { address: "", comment: "" },
         },
-      });
+      }));
       orderConfirmed = true;
-      setDisplayNumber(confirmed.displayNumber ?? current.created.displayNumber ?? null);
+      setDisplayNumber(confirmed.displayNumber ?? placed.displayNumber ?? null);
       setNoticePending(confirmed.telegram === false);
       setWriteCourier(confirmed.writeCourier ?? null);
-      const paid = await api<{ finalAmount?: number | null; status?: string }>("/api/order/payment", {
+      const paid = await onceMore(() => api<{ finalAmount?: number | null; status?: string }>("/api/order/payment", {
         method: "POST",
         token,
-        body: { orderId: current.created.orderId, city, paymentMethod: payment, bonusApplied: 0 },
-      });
+        body: { orderId: placed.orderId, city, paymentMethod: payment, bonusApplied: 0 },
+      }));
       if (paid.status === "cancelled") throw new ApiError("ORDER_CANCELLED", {});
-      setDoneTotal(typeof paid.finalAmount === "number" && Number.isFinite(paid.finalAmount) ? paid.finalAmount : current.created.totalAmount);
-      setOrderId(current.created.orderId);
+      setDoneTotal(typeof paid.finalAmount === "number" && Number.isFinite(paid.finalAmount) ? paid.finalAmount : placed.totalAmount);
+      setOrderId(placed.orderId);
       setDoneMeeting({
         courier: meeting.courierName,
         time: !meeting.date || meeting.date === deliveryDate ? meeting.time : `${dayLabel(meeting.date)}, ${meeting.time}`,
@@ -458,6 +478,13 @@ function checkoutNotice(message: string, t: (key: string) => string) {
   if (message === "ORDERS_NEED_DATABASE") return t("checkout.noDb");
   if (message === "ORDERS_UNAVAILABLE") return t("checkout.ordersUnavailable");
   if (message === "SLOT_UNAVAILABLE") return t("checkout.needTime");
+  if (message === "INSUFFICIENT_STOCK") return t("checkout.noStock");
+  if (message === "PRODUCT_NOT_FOUND") return t("checkout.missingProduct");
+  if (message === "INVALID_PRODUCT_PRICE") return t("checkout.badPrice");
+  if (message === "CONFIRM_CONFLICT") return t("checkout.conflict");
+  if (message === "ORDER_IN_PROGRESS" || message === "IDEMPOTENCY_CONFLICT") return t("checkout.busy");
+  if (message === "RATE_LIMIT") return t("checkout.rate");
+  if (message === "Invalid token" || message === "Authentication required" || message === "Expired initData") return t("checkout.auth");
   if (message === "Выберите курьера") return t("checkout.needCourier");
   if (message === "Выберите время") return t("checkout.needTime");
   if (message === "Укажите адрес" || message === "Укажите точку встречи") return message.endsWith(".") ? message : `${message}.`;
