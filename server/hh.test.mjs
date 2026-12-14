@@ -25,8 +25,8 @@ function record(name, ok, detail = "") {
 const beforeShift = new Date("2026-10-15T08:00:00Z");
 const halfShift = courierSlots({ time_from: "16:30", time_to: "18:30" }, beforeShift);
 const wholeShift = courierSlots({ time_from: "12:00", time_to: "18:00" }, beforeShift);
-record("slot-half-hour", halfShift.join(",") === "17:00,18:00" && halfShift.includes("16:00") === false, halfShift.join(","));
-record("slot-whole-hour", wholeShift[0] === "12:00" && wholeShift.at(-1) === "17:00" && wholeShift.includes("18:00") === false, wholeShift.join(","));
+record("slot-half-hour", halfShift[0] === "16:30" && halfShift.at(-1) === "18:20" && halfShift.includes("18:30") === false, halfShift.join(","));
+record("slot-whole-hour", wholeShift[0] === "12:00" && wholeShift.at(-1) === "17:50" && wholeShift.includes("18:00") === false && wholeShift.includes("12:10"), wholeShift.join(","));
 
 const headers = ["sku", "name", "category", "brand", "price", "stock", "active"];
 const good = normalizeProducts({

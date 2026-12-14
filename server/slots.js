@@ -51,17 +51,18 @@ export function courierSlots(courier, now = new Date(), date = berlinDate(now)) 
     const local = wallClock(instant);
     return Date.parse(`${local.date}T${local.time}Z`) - instant;
   }));
+  const step = 10 * 60;
   const list = [];
-  for (let hour = Math.ceil(start / 3600); hour * 3600 < end; hour += 1) {
-    const time = `${String(hour).padStart(2, "0")}:00`;
+  for (let mark = Math.ceil(start / step) * step; mark < end; mark += step) {
+    const time = `${String(Math.floor(mark / 3600)).padStart(2, "0")}:${String((mark % 3600) / 60).padStart(2, "0")}`;
     const local = `${time}:00`;
     let first = Infinity;
     for (const offset of offsets) {
-      const instant = midnight + hour * hourMs - offset;
+      const instant = midnight + mark * 1000 - offset;
       const actual = wallClock(instant);
       if (actual.date === date && actual.time === local) first = Math.min(first, instant);
     }
-    // Date and time do not encode an offset; a repeated clock hour uses its first occurrence.
+    // Date and time do not encode an offset; a repeated clock time uses its first occurrence.
     if (Number.isFinite(first) && first > Number(now)) list.push(time);
   }
   return list;

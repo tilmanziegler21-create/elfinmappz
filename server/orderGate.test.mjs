@@ -97,11 +97,14 @@ test("checkout gate, Berlin slots, safe replay and public readiness", async (t) 
   const schedule = (await call("/api/couriers")).data;
   assert.equal(schedule.ordersAvailable, true);
   assert.equal(schedule.deliveryDate, "2026-12-05");
-  assert.deepEqual(schedule.couriers.find((row) => row.courier_id === courier.courier_id).slots,
-    ["13:00", "14:00", "15:00", "16:00", "17:00"]);
+  const shown = schedule.couriers.find((row) => row.courier_id === courier.courier_id).slots;
+  assert.equal(shown[0], "12:10");
+  assert.equal(shown.at(-1), "17:50");
+  assert.equal(shown.includes("13:00"), true);
+  assert.equal(shown.includes("18:00"), false);
   const days = schedule.couriers.find((row) => row.courier_id === courier.courier_id).days;
   assert.deepEqual(days.map((day) => day.date), ["2026-12-05", "2026-12-06", "2026-12-07"]);
-  assert.deepEqual(days[0].slots, ["13:00", "14:00", "15:00", "16:00", "17:00"]);
+  assert.deepEqual(days[0].slots, shown);
   assert.ok(days[1].slots.length > 0 && days[2].slots.length > 0);
 
   const draft = await call("/api/order/create", create);
