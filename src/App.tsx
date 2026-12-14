@@ -321,6 +321,27 @@ export function App() {
   }, [bootNonce]);
 
   useEffect(() => {
+    if (!checkoutOpen || !configReady || session?.user.tgId) return;
+    let alive = true;
+    resolveTelegramWebApp().then(async (webApp) => {
+      const initData = String(webApp?.initData || "").trim();
+      if (!alive || !initData) return;
+      try {
+        const next = await api<Session>("/api/auth/telegram", { method: "POST", body: { initData } });
+        if (!alive) return;
+        setSession({ ...next, dev: false, city: shopCity });
+        setAuthError(null);
+        setAuthPhase("authenticated");
+      } catch {
+        /* The checkout button explains that Telegram sign-in is still missing. */
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [checkoutOpen, configReady, session?.user.tgId, shopCity]);
+
+  useEffect(() => {
     if (!catalogReady) return;
     let alive = true;
     const shelf = liveProducts.slice(0, 4);

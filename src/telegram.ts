@@ -17,17 +17,21 @@ export type TelegramWebApp = {
   offEvent?: (event: string, cb: (payload?: { isStateStable?: boolean }) => void) => void;
 };
 
+function telegramClient() {
+  return /Telegram|iMe/i.test(navigator.userAgent);
+}
+
 export async function resolveTelegramWebApp() {
   const first = telegramWebApp();
-  if (first) return first;
-  if (!/Telegram/i.test(navigator.userAgent)) return null;
+  if (first?.initData || !telegramClient()) return first;
   const started = Date.now();
-  while (Date.now() - started < 1500) {
-    const web = telegramWebApp();
-    if (web) return web;
+  let found = first;
+  while (Date.now() - started < 2500) {
+    found = telegramWebApp() ?? found;
+    if (found?.initData) return found;
     await new Promise((resolve) => window.setTimeout(resolve, 40));
   }
-  return telegramWebApp();
+  return found ?? telegramWebApp();
 }
 
 export function telegramWebApp(): TelegramWebApp | null {

@@ -388,10 +388,7 @@ export function CheckoutScreen({
           <div className="facts">
             <div className="fact"><span>Telegram ID</span><strong>{user.tgId}</strong></div>
           </div>
-        ) : authPhase === "initializing" ? null : (
-          <p className="checkout-note">{authPhase === "expired" || authPhase === "error" || authFailed ? t("checkout.auth") : t("checkout.gate")}{botUrl && /^https:\/\/t\.me\/(?!\d+$)[A-Za-z0-9_]{5,32}$/.test(botUrl) ? <> <a href={botUrl} target="_blank" rel="noopener noreferrer">{t("checkout.openTg")}</a></> : null}</p>
-        )}
-        {!retryMeeting && (!ordersAvailable ? <p className="checkout-note">{t("checkout.ordersUnavailable")}</p> : !slotsAvailable ? <p className="checkout-note">{t("checkout.slotsUnavailable")}</p> : null)}
+        ) : null}
         <div className="order-block">
           <label className={courierId ? "order-field is-set" : "order-field"}>
             <span>{t("checkout.courier")}</span>
@@ -439,6 +436,9 @@ export function CheckoutScreen({
       </div>
       <div className="order-dock">
         <p className="checkout-error" role={error ? "alert" : undefined}>{error ?? ""}</p>
+        {telegramGate ? <p className="checkout-note">{authPhase === "expired" || authPhase === "error" || authFailed ? t("checkout.auth") : t("checkout.gate")}{botUrl && /^https:\/\/t\.me\/(?!\d+$)[A-Za-z0-9_]{5,32}$/.test(botUrl) ? <> <a href={botUrl} target="_blank" rel="noopener noreferrer">{t("checkout.openTg")}</a></> : null}</p> : null}
+        {!telegramGate && !retryMeeting && !ordersAvailable ? <p className="checkout-note">{t("checkout.ordersUnavailable")}</p> : null}
+        {!telegramGate && !retryMeeting && ordersAvailable && !slotsAvailable ? <p className="checkout-note">{t("checkout.slotsUnavailable")}</p> : null}
         <div className="pay-row" role="group" aria-label={t("checkout.pay")}>
           <button type="button" className={payment === "cash" ? "pay-tile is-on" : "pay-tile"} aria-pressed={payment === "cash"} disabled={!payments.includes("cash")} onClick={() => setPayment("cash")}>
             {payment === "cash" ? <svg className="pay-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.2 6.2 11.5 13 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg> : null}
