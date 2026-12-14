@@ -101,6 +101,10 @@ test("checkout gate, Berlin slots, safe replay and public readiness", async (t) 
   assert.equal(schedule.deliveryDate, "2026-12-05");
   assert.deepEqual(schedule.couriers.find((row) => row.courier_id === courier.courier_id).slots,
     ["13:00", "14:00", "15:00", "16:00", "17:00"]);
+  const days = schedule.couriers.find((row) => row.courier_id === courier.courier_id).days;
+  assert.deepEqual(days.map((day) => day.date), ["2026-12-05", "2026-12-06", "2026-12-07"]);
+  assert.deepEqual(days[0].slots, ["13:00", "14:00", "15:00", "16:00", "17:00"]);
+  assert.ok(days[1].slots.length > 0 && days[2].slots.length > 0);
 
   const draft = await call("/api/order/create", create);
   assert.equal(draft.status, 200);
@@ -115,7 +119,8 @@ test("checkout gate, Berlin slots, safe replay and public readiness", async (t) 
     courierData: { address: "", comment: "" },
   };
   for (const fields of [
-    { delivery_date: "2026-12-06" },
+    { delivery_date: "2026-12-04" },
+    { delivery_date: "2026-12-08" },
     { delivery_date: ["2026-12-05"] },
     { delivery_time: "12:00" },
     { delivery_time: "13:00:00" },

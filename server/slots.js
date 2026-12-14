@@ -22,18 +22,29 @@ export function berlinDate(now = new Date()) {
   return wallClock(now).date;
 }
 
+// A customer may book for today, tomorrow and the day after tomorrow.
+export const DELIVERY_DAYS = 3;
+
+function shiftDate(date, days) {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 24 * hourMs).toISOString().slice(0, 10);
+}
+
+export function deliveryDates(now = new Date()) {
+  const today = berlinDate(now);
+  return Array.from({ length: DELIVERY_DAYS }, (_, index) => shiftDate(today, index));
+}
+
 function seconds(value) {
   const match = typeof value === "string" && value.match(/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);
   if (!match) return null;
   return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3] || 0);
 }
 
-export function courierSlots(courier, now = new Date()) {
+export function courierSlots(courier, now = new Date(), date = berlinDate(now)) {
   const start = seconds(courier?.time_from);
   const end = seconds(courier?.time_to);
   if (start === null || end === null || end <= start) return [];
 
-  const date = berlinDate(now);
   const midnight = Date.parse(`${date}T00:00:00Z`);
   const offsets = new Set([-24, 0, 24].map((hours) => {
     const instant = midnight + hours * hourMs;
@@ -56,6 +67,10 @@ export function courierSlots(courier, now = new Date()) {
   return list;
 }
 
+export function courierDays(courier, now = new Date()) {
+  return deliveryDates(now).map((date) => ({ date, slots: courierSlots(courier, now, date) }));
+}
+
 export function validCourierSlot(courier, date, time, now = new Date()) {
-  return date === berlinDate(now) && courierSlots(courier, now).includes(time);
+  return deliveryDates(now).includes(date) && courierSlots(courier, now, date).includes(time);
 }

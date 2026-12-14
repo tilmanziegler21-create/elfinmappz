@@ -34,7 +34,7 @@ import { customerHandle, formatLine, orderNumber } from "./lineLabel.js";
 import { httpsUrl, onceUpdate } from "./bot.js";
 import { language } from "./botCopy.js";
 import { configureBot, dispatchUpdate, runPolling, telegramProbeState } from "./botPoll.js";
-import { berlinDate, courierSlots, validCourierSlot } from "./slots.js";
+import { berlinDate, courierDays, courierSlots, validCourierSlot } from "./slots.js";
 import { orderSourceMode, slotNow, warehouseConfirmed } from "./orderGate.js";
 
 const PORT = Number(process.env.PORT || 8787);
@@ -1206,6 +1206,7 @@ function buyerCourier(item, now) {
     time_to: item.time_to,
     meeting_place: item.meeting_place || "",
     slots: courierSlots(item, now),
+    days: courierDays(item, now),
   };
 }
 

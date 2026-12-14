@@ -14,6 +14,11 @@ type Meeting = { courierId: string; courierName: string; method: "courier" | "pi
 type Attempt = { snapshot: string; key: string; created?: CreatedOrder; meeting?: Meeting };
 const ATTEMPT_KEY = "elfin-checkout-attempt";
 
+// Today, tomorrow and the day after: the server sends them as `days`; an older server only knows today.
+function courierDays(courier: ApiCourier, today: string) {
+  return courier.days ?? (today ? [{ date: today, slots: courier.slots }] : []);
+}
+
 function storedAttempts(): Attempt[] {
   try {
     const saved = JSON.parse(sessionStorage.getItem(ATTEMPT_KEY) || "[]");
@@ -103,9 +108,10 @@ export function CheckoutScreen({
   const [fulfillment, setFulfillment] = useState<"delivery" | "pickup">("delivery");
   const [courierId, setCourierId] = useState("");
   const courier = couriers.find((item) => item.courier_id === courierId) ?? null;
-  const slots = courier?.slots ?? [];
+  const days = courier ? courierDays(courier, deliveryDate) : [];
   const [selection, setSelection] = useState({ date: "", time: "" });
-  const time = selection.date === deliveryDate && slots.includes(selection.time) ? selection.time : "";
+  const slots = days.find((item) => item.date === selection.date)?.slots ?? [];
+  const time = slots.includes(selection.time) ? selection.time : "";
   const [payment, setPayment] = useState("cash");
   const [error, setError] = useState<string | null>(null);
   const [phase, setPhase] = useState<"form" | "loading" | "done">("form");
@@ -118,17 +124,29 @@ export function CheckoutScreen({
   const [busy, setBusy] = useState(false);
   const signedOut = !verified && (!token || authPhase === "expired" || authPhase === "error" || authFailed);
   const telegramGate = !(Boolean(user.tgId) && !signedOut);
-  const slotsAvailable = couriers.some((item) => item.slots.length > 0);
+  const slotsAvailable = couriers.some((item) => courierDays(item, deliveryDate).some((day) => day.slots.length > 0));
   const checkoutBlocked = busy || telegramGate || (!retryMeeting && (!ordersAvailable || !slotsAvailable || priced.requiresQuote));
 
   function setTime(next: string) {
-    setSelection({ date: deliveryDate, time: next });
+    setSelection({ date: selection.date, time: next });
+  }
+
+  function chooseDay(date: string) {
+    setSelection({ date, time: days.find((item) => item.date === date)?.slots[0] ?? "" });
   }
 
   function chooseCourier(id: string) {
     const next = couriers.find((item) => item.courier_id === id);
+    const first = next ? courierDays(next, deliveryDate).find((item) => item.slots.length > 0) : undefined;
     setCourierId(id);
-    setTime(next?.slots[0] ?? "");
+    setSelection({ date: first?.date ?? "", time: first?.slots[0] ?? "" });
+  }
+
+  function dayLabel(date: string) {
+    const index = days.findIndex((item) => item.date === date);
+    const name = index === 0 ? t("checkout.dayToday") : index === 1 ? t("checkout.dayTomorrow") : index === 2 ? t("checkout.dayAfter") : "";
+    const [, month, day] = date.split("-");
+    return [name, month && day ? `${day}.${month}` : date].filter(Boolean).join(" · ");
   }
 
   function reportCheckout(code: string) {
@@ -176,7 +194,7 @@ export function CheckoutScreen({
       courierId: courier?.courier_id || "",
       courierName: courier?.name || "",
       method: fulfillment === "delivery" ? "courier" : "pickup",
-      date: deliveryDate,
+      date: selection.date,
       time,
     } satisfies Meeting;
     setError(null);
@@ -234,7 +252,10 @@ export function CheckoutScreen({
       if (paid.status === "cancelled") throw new ApiError("ORDER_CANCELLED", {});
       setDoneTotal(typeof paid.finalAmount === "number" && Number.isFinite(paid.finalAmount) ? paid.finalAmount : current.created.totalAmount);
       setOrderId(current.created.orderId);
-      setDoneMeeting({ courier: meeting.courierName, time: meeting.time });
+      setDoneMeeting({
+        courier: meeting.courierName,
+        time: !meeting.date || meeting.date === deliveryDate ? meeting.time : `${dayLabel(meeting.date)}, ${meeting.time}`,
+      });
       setPhase("done");
       clearAttempt(snapshot);
       attempt.current = null;
@@ -358,10 +379,27 @@ export function CheckoutScreen({
               <option value="">{t("checkout.pickCourier")}</option>
               {retryMeeting && !courier ? <option value={retryMeeting.courierId}>{retryMeeting.courierName}</option> : null}
               {couriers.map((item) => (
-                <option key={item.courier_id} value={item.courier_id} disabled={!item.slots.length}>{item.name} · {item.time_from}–{item.time_to}</option>
+                <option key={item.courier_id} value={item.courier_id} disabled={!courierDays(item, deliveryDate).some((day) => day.slots.length > 0)}>{item.name} · {item.time_from}–{item.time_to}</option>
               ))}
             </select>
           </label>
+          {retryMeeting?.date || days.length > 1 ? (
+            <label className={selection.date || retryMeeting?.date ? "order-field is-set" : "order-field"}>
+              <span>{t("checkout.day")}</span>
+              <select value={retryMeeting?.date ?? selection.date} onChange={(event) => chooseDay(event.target.value)} disabled={Boolean(retryMeeting) || !courier}>
+                <option value="">{courier ? t("checkout.day") : t("checkout.timeFirst")}</option>
+                {retryMeeting?.date && !days.some((item) => item.date === retryMeeting.date) ? <option value={retryMeeting.date}>{dayLabel(retryMeeting.date)}</option> : null}
+                {days.map((day) => <option key={day.date} value={day.date} disabled={!day.slots.length}>{dayLabel(day.date)}</option>)}
+              </select>
+              {!retryMeeting && days.length > 0 ? (
+                <div className="time-picks" role="listbox" aria-label={t("checkout.day")}>
+                  {days.map((day) => (
+                    <button key={day.date} type="button" className={selection.date === day.date ? "is-on" : ""} disabled={!day.slots.length} onClick={() => chooseDay(day.date)}>{dayLabel(day.date)}</button>
+                  ))}
+                </div>
+              ) : null}
+            </label>
+          ) : null}
           <label className={time || retryMeeting ? "order-field is-set" : "order-field"}>
             <span>{t("checkout.time")}</span>
             <select value={retryMeeting?.time ?? time} onChange={(event) => setTime(event.target.value)} disabled={Boolean(retryMeeting) || !courier || !slots.length}>

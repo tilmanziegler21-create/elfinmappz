@@ -23,6 +23,7 @@ export type ApiCourier = {
   time_to: string;
   meeting_place: string;
   slots: string[];
+  days?: { date: string; slots: string[] }[];
 };
 
 export type ApiEditItem = {
