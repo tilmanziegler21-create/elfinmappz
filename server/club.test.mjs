@@ -15,7 +15,6 @@ test("Club bonuses settle only through the courier cash confirmation", async (t)
     CITY_CODES: "HH",
     JWT_SECRET: "club-test",
     ALLOW_DEV_AUTH: "1",
-    DEMO_CATALOG: "1",
     BONUS_CASHBACK_PERCENT: "10",
     REFERRAL_REQUIRED: "2",
     REFERRAL_BONUS_AMOUNT: "20",

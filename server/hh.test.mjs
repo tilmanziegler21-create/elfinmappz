@@ -10,7 +10,6 @@ import { courierSlots } from "./slots.js";
 
 process.env.NODE_ENV = "test";
 process.env.SHEETS_CATALOG = "1";
-process.env.DEMO_CATALOG = "0";
 process.env.CITY_CODE = "HH";
 process.env.CITY_NAME = "Hamburg";
 process.env.CITY_CODES = "HH";

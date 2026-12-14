@@ -16,7 +16,7 @@ async function openShop(page: Page) {
 }
 
 test("нижняя навигация остаётся после переходов и оформления", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
   await openShop(page);
   const bar = page.getByRole("navigation", { name: "Разделы" });
   await page.getByRole("button", { name: "Каталог", exact: true }).click();
@@ -52,7 +52,7 @@ test("товар, фильтр и панель варианта возвраща
   await openShop(page);
   await page.getByRole("button", { name: "Каталог", exact: true }).click();
   await page.getByRole("tab", { name: "Жидкости" }).click();
-  await page.getByRole("article").filter({ hasText: "ELFLIQ" }).getByRole("button", { name: "Открыть" }).click();
+  await page.getByRole("article").filter({ hasText: "ELFLIQ" }).click();
   await expect(page.getByRole("navigation", { name: "Разделы" })).toBeHidden();
   await page.getByRole("button", { name: "Выбрать объём" }).click();
   await page.keyboard.press("Escape");
@@ -63,7 +63,7 @@ test("товар, фильтр и панель варианта возвраща
 });
 
 test("узкий и короткий экран оставляют навигацию в кадре", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
   await openShop(page);
   for (const size of [
     { width: 320, height: 700 },
@@ -105,7 +105,7 @@ async function barState(page: Page) {
 }
 
 test("цепочка экранов не теряет и не перекрывает нижний бар", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
   await openShop(page);
   const frames: string[] = [];
   await page.exposeBinding("navFrame", (_source, value: string) => { frames.push(value); });

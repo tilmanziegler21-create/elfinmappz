@@ -44,7 +44,7 @@ test("с главной товар открывается без каталог�
   });
   await expect(page.getByRole("button", { name: "Назад в каталог" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Поиск" })).toHaveCount(0);
-  await expect(page).toHaveURL(/#product\/elfliq-watermelon/);
+  await expect(page).toHaveURL(/#product\/elfliq/);
   const frames = await page.evaluate(() => (window as unknown as { __stopNav?: () => string[] }).__stopNav?.() ?? []);
   expect(frames.some((frame) => frame.includes("catalog"))).toBe(false);
   expect(frames.some((frame) => frame.includes("product"))).toBe(true);
@@ -73,8 +73,8 @@ test("из каталога товар возвращает поиск, филь
   await page.getByRole("tab", { name: "Жидкости" }).click();
   const scroll = await page.locator(".body").evaluate((node) => {
     node.scrollTop = 120;
-    const button = [...node.querySelectorAll("button")].find((item) => item.textContent === "Открыть" && item.getBoundingClientRect().bottom < window.innerHeight);
-    button?.click();
+    const card = [...node.querySelectorAll("article[data-card=catalog]")].find((item) => item.getBoundingClientRect().bottom < window.innerHeight);
+    card?.click();
     return node.scrollTop;
   });
   expect(scroll).toBeGreaterThan(0);
@@ -84,7 +84,7 @@ test("из каталога товар возвращает поиск, филь
   await expect(page.getByRole("tab", { name: "Жидкости" })).toHaveAttribute("aria-selected", "true");
   await expect.poll(() => page.locator(".body").evaluate((node) => node.scrollTop)).toBe(scroll);
   await page.getByRole("textbox", { name: "Поиск" }).fill("арбуз");
-  await page.getByRole("article").filter({ hasText: "ELFLIQ" }).getByRole("button", { name: "Открыть" }).click();
+  await page.getByRole("article").filter({ hasText: "ELFLIQ" }).click();
   await page.getByRole("button", { name: "Назад в каталог" }).click();
   await expect(page.getByRole("textbox", { name: "Поиск" })).toHaveValue("арбуз");
   await expect(page.getByRole("tab", { name: "Жидкости" })).toHaveAttribute("aria-selected", "true");
@@ -92,7 +92,7 @@ test("из каталога товар возвращает поиск, филь
 
 test("после обновления открывается товар, а не каталог", async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem("elfin-age", "ok"));
-  await page.goto("/#product/elfliq-watermelon");
+  await page.goto("/#product/elfliq");
   await expect(page.locator(".splash")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Назад в каталог" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Поиск" })).toHaveCount(0);

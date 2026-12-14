@@ -34,6 +34,12 @@ function emptyState() {
 function seedSheet() {
   return {
     products: [
+      { sku: "30", name: "30 мл", category: "liquids", price: 9.9, stock: 6, active: true, brand: "ELFLIQ" },
+      { sku: "chaser-lux-turbo-mint:pack", name: "Turbo Mint", category: "liquids1", price: 0, stock: 0, active: false, brand: "CHASER LUX", id: "chaser-lux-turbo-mint" },
+      { sku: "chaser-fp-cherry:pack", name: "Вишня", category: "liquids1", price: 0, stock: 0, active: false, brand: "CHASER FP", id: "chaser-fp-cherry" },
+      { sku: "hqd-grapey:30", name: "30 мл", category: "liquids", price: 0, stock: 0, active: false, brand: "HQD", id: "hqd-grapey" },
+      { sku: "vozol-strawberry-ice:pack", name: "Strawberry Ice", category: "liquids", price: 0, stock: 0, active: false, brand: "VOZOL", id: "vozol-strawberry-ice" },
+      { sku: "xros-5-mini:pack", name: "VAPORESSO", category: "POD", price: 0, stock: 0, active: false, brand: "XROS 5 MINI", id: "xros-5-mini" },
       { sku: "north:10", name: "Северный", category: "Мята", price: 9.9, stock: 8, active: true, brand: "ELFIN" },
       { sku: "north:30", name: "Северный", category: "Мята", price: 16.5, stock: 2, active: true, brand: "ELFIN" },
       { sku: "north:50", name: "Северный", category: "Мята", price: 24, stock: 0, active: false, brand: "ELFIN" },

@@ -32,7 +32,6 @@ export default defineConfig({
         CITY_CODES: "HH",
         DATA_DIR: path.join(tmpdir(), `elfin-ui-pw-${randomUUID()}`),
         DATABASE_URL: "",
-        DEMO_CATALOG: "1",
         ENABLE_LIVE_ORDERS: "1",
         ORDER_FIXTURES: "1",
         ORDER_FIXTURE_NOW: "2026-10-28T10:00:00Z",

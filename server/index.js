@@ -124,8 +124,8 @@ function cityOf(value) {
 }
 
 function useLocalCatalog() {
-  if (process.env.DEMO_CATALOG === "1") return true;
-  return process.env.NODE_ENV === "test" && process.env.SHEETS_CATALOG !== "1";
+  if (process.env.NODE_ENV === "production" || process.env.SHEETS_CATALOG === "1") return false;
+  return process.env.NODE_ENV === "test" || process.env.ORDER_FIXTURES === "1";
 }
 
 function checkoutSource() {
@@ -1167,7 +1167,7 @@ app.post("/api/order/trace", (req, res) => {
 app.get("/api/catalog", async (req, res) => {
   const city = cityOf(req.query.city || CITY);
   if (!city) return res.status(400).json({ error: "INVALID_CITY" });
-  if (useLocalCatalog()) return res.json({ source: "demo", city, products: localProducts() });
+  if (useLocalCatalog()) return res.json({ source: "demo", city, products: withVoex(withPuffy(localProducts())) });
   try {
     const data = await readHamburgSources();
     const raw = catalogRows(data);

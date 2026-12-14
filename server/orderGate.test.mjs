@@ -15,7 +15,6 @@ test("checkout gate, Berlin slots, safe replay and public readiness", async (t) 
     RENDER_DISK_MOUNT: "",
     CITY_CODE: "HH",
     CITY_CODES: "HH",
-    DEMO_CATALOG: "1",
     SHEETS_CATALOG: "0",
     SHEETS_TAB_CODE: "HG",
     SHEETS_CONFIRMED_WAREHOUSE_ID: "",
@@ -76,15 +75,14 @@ test("checkout gate, Berlin slots, safe replay and public readiness", async (t) 
   assert.deepEqual(await call("/api/order/create", create), disabled);
   process.env.ORDER_FIXTURES = "1";
 
-  // A synthetic catalog may be browsed in production, but it does not open the ordering gate.
+  // Production never serves the local catalog, so a configured warehouse id is reported as confirmed.
   process.env.NODE_ENV = "production";
   process.env.RENDER_DISK_MOUNT = dir;
   process.env.SHEETS_TAB_CODE = "HH";
   process.env.GOOGLE_SHEETS_SPREADSHEET_ID = "fixture-book";
   process.env.SHEETS_CONFIRMED_WAREHOUSE_ID = "fixture-book";
   assert.deepEqual(await call("/api/order/create", create), disabled);
-  assert.equal((await call("/api/config")).data.warehouseConfirmed, false);
-  process.env.DEMO_CATALOG = "0";
+  assert.equal((await call("/api/config")).data.warehouseConfirmed, true);
   process.env.SHEETS_TAB_CODE = "HG";
   assert.deepEqual(await call("/api/order/create", create), disabled);
   process.env.SHEETS_TAB_CODE = "HH";

@@ -35,7 +35,6 @@ test("Hamburg API ignores obsolete €45 tier, reserves a set with separate item
     NODE_ENV: "test",
     DATA_DIR: mkdtempSync(path.join(tmpdir(), "elfin-pricing-")),
     DATABASE_URL: "",
-    DEMO_CATALOG: "0",
     SHEETS_CATALOG: "1",
     CITY_CODE: "HH",
     CITY_CODES: "HH",

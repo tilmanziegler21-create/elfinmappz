@@ -1,8 +1,7 @@
 import { sheetCode } from "./sheetsRead.js";
 
 export function orderFixtures() {
-  return process.env.ORDER_FIXTURES === "1"
-    && (process.env.NODE_ENV === "test" || (process.env.NODE_ENV !== "production" && process.env.DEMO_CATALOG === "1"));
+  return process.env.ORDER_FIXTURES === "1" && process.env.NODE_ENV !== "production";
 }
 
 export function warehouseConfirmed(localCatalog) {

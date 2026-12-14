@@ -11,7 +11,6 @@ const child = spawn("node", ["server/index.js"], {
     PORT: String(port),
     JWT_SECRET: secret,
     DATA_DIR: "/tmp/elfin-role-safety",
-    DEMO_CATALOG: "1",
     CITY_CODE: "HH",
   },
   stdio: ["ignore", "pipe", "pipe"],

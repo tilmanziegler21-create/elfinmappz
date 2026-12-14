@@ -89,8 +89,8 @@ test("вкладки сменяются без пустого кадра и бе
   await page.getByRole("tab", { name: "Жидкости" }).click();
   const scroll = await page.locator(".body").evaluate((node) => {
     node.scrollTop = 120;
-    const button = [...node.querySelectorAll("button")].find((item) => item.textContent === "Открыть");
-    button?.click();
+    const card = node.querySelector("article[data-card=catalog]");
+    card?.click();
     return node.scrollTop;
   });
   await expect(page.getByRole("button", { name: "Назад в каталог" })).toBeVisible();

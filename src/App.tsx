@@ -16,7 +16,7 @@ import { CountBump } from "./CountBump";
 import { ProductScreen } from "./ProductScreen";
 import { catalogIdentity, lineTitle } from "./catalogLine";
 import { mediaByBrand, mediaBySku } from "./productMedia";
-import { CART_KEY, clampLineQty, defaultVariant, euro, findProduct, fitsBundle, lineKey, lineUnit, products, quantityOffer, readLooseCart, sanitizeCart, setShelfPrices, setSheetCatalog, setStockCounts, type Availability, type Product, type Variant } from "./products";
+import { CART_KEY, clampLineQty, defaultVariant, euro, findProduct, fitsBundle, lineKey, lineUnit, quantityOffer, readLooseCart, sanitizeCart, setShelfPrices, setSheetCatalog, setStockCounts, type Availability, type Product, type Variant } from "./products";
 import { bundleKey, clearLegacyBundle, physicalCart, readBundleKey } from "./setBundle";
 import { sectionItem, sectionList, tapSpring } from "./motion";
 import { prewarmImages } from "./ImagePreloader";
@@ -81,8 +81,8 @@ function productFromRows(items: SheetRow[], name: string, id?: string): Product 
   const open = variants.find((item) => item.availability !== "out" && item.stock > 0);
   const selling = variants.filter((item) => item.stock > 0);
   const stock = selling.reduce((sum, item) => sum + item.stock, 0);
-  const identity = catalogIdentity(items[0].brand || "");
-  const image = (variants.length === 1 ? mediaBySku(variants[0].id, variants[0].label) : null)?.image ?? mediaByBrand(identity.title, id)?.image;
+    const identity = catalogIdentity(items[0].brand || "");
+    const image = (variants.length === 1 ? mediaBySku(variants[0].id, variants[0].label) : null)?.image ?? mediaByBrand(identity.title, id)?.image;
   return {
     id: id || productSlug(name),
     name,
@@ -184,7 +184,7 @@ export function App() {
   const [couriers, setCouriers] = useState<ApiCourier[]>([]);
   const [ordersEnabled, setOrdersEnabled] = useState(false);
   const [delivery, setDelivery] = useState<{ date: string; available: boolean }>({ date: "", available: false });
-  const [catalogMode, setCatalogMode] = useState<"loading" | "demo" | "live" | "error">("loading");
+  const [catalogMode, setCatalogMode] = useState<"loading" | "live" | "error">("loading");
   const [liveProducts, setLiveProducts] = useState<Product[]>([]);
   const [bootNonce, setBootNonce] = useState(0);
   const [telegramReady, setTelegramReady] = useState(false);
@@ -224,7 +224,7 @@ export function App() {
     clearLegacyBundle();
   }, [cart]);
 
-  const catalogReady = catalogMode === "demo" || catalogMode === "live";
+  const catalogReady = catalogMode === "live";
   const marks: BootMarks = {
     telegram: telegramReady,
     config: configReady,
@@ -270,12 +270,7 @@ export function App() {
         setOrdersEnabled(config.ordersAvailable === true);
         setPayments(Array.isArray(config.payments) && config.payments.length > 0 ? config.payments : ["cash"]);
         setBotUrl(telegramBotLink(config.botUsername));
-        if (config.catalog === "demo") {
-          setSheetCatalog([]);
-          setShelfPrices(false);
-          settleCart();
-          setCatalogMode("demo");
-        } else setCatalogMode("loading");
+        setCatalogMode("loading");
         const webApp = await resolveTelegramWebApp();
         try {
           webApp?.ready?.();
@@ -328,9 +323,7 @@ export function App() {
   useEffect(() => {
     if (!catalogReady) return;
     let alive = true;
-    const shelf = catalogMode === "demo"
-      ? products.filter((item) => shopSection(item.category)).slice(0, 4)
-      : liveProducts.slice(0, 4);
+    const shelf = liveProducts.slice(0, 4);
     const urls = ["/elf.jpg", ...shelf.map((item) => item.catalogImage)];
     prewarmImages(urls, 2).then(() => {
       if (alive) setImagesReady(true);
@@ -360,7 +353,7 @@ export function App() {
       api<{ source?: string; products?: SheetRow[]; liquidPrices?: unknown }>(`/api/catalog?city=${encodeURIComponent(shopCity)}`, { token: session?.token })
         .then((data) => {
           if (!alive) return;
-          if (data.source !== "sheets" || !Array.isArray(data.products)) {
+          if ((data.source !== "sheets" && data.source !== "demo") || !Array.isArray(data.products)) {
             setShelfPrices(false);
             setCatalogMode("error");
             return;
@@ -866,7 +859,7 @@ function Home({
       document.removeEventListener("keydown", onKey);
     };
   }, [langOpen]);
-  const cards = live ? shelf : products.filter((item) => shopSection(item.category)).slice(0, 4);
+  const cards = shelf;
   const hits = liquids.flatMap((item) => {
     const variant = defaultVariant(item);
     if (!variant) return [];
@@ -998,7 +991,7 @@ function Home({
       {focus === "home" ? (
       <motion.div className="catalog home-vitrine" variants={sectionItem}>
         <div className="home-shelf-head">
-          <h2>{t("home.catalog")} {live ? null : <span className="home-demo">{t("home.demo")}</span>}</h2>
+          <h2>{t("home.catalog")}</h2>
           <button type="button" className="home-all" onClick={() => onCatalog("Все")}>{t("home.all")}</button>
         </div>
         <div className="shelf">

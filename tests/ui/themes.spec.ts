@@ -35,7 +35,7 @@ async function boot(page: Page, theme: "light" | "dark", lang: "ru" | "uk" | "en
 }
 
 test("шапка главной переключает тему и язык и не сбрасывает магазин", async ({ page }) => {
-  await boot(page, "dark", "ru", { "elfliq-watermelon:30": 2 });
+  await boot(page, "dark", "ru", { "elfliq:30": 2 });
   await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Каталог" }).click();
   await page.getByRole("tab", { name: "Жидкости" }).click();
   await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Главная" }).click();
@@ -50,7 +50,7 @@ test("шапка главной переключает тему и язык и �
     theme: localStorage.getItem("elfin-theme"),
     lang: localStorage.getItem("elfin-lang"),
   }));
-  expect(stored.cart).toContain("elfliq-watermelon:30");
+  expect(stored.cart).toContain("elfliq:30");
   expect(stored.theme).toBe("light");
   expect(stored.lang).toBe("en");
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Catalog" }).click();
@@ -100,7 +100,7 @@ for (const width of [320, 360, 390, 430]) {
 
 test("короткое окно оставляет переключатели и корзину", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 500 });
-  await boot(page, "dark", "ru", { "elfliq-watermelon:30": 1 });
+  await boot(page, "dark", "ru", { "elfliq:30": 1 });
   const theme = await page.locator(".theme-toggle").boundingBox();
   const nav = await page.getByRole("navigation", { name: "Разделы" }).boundingBox();
   const cart = await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Корзина" }).boundingBox();
@@ -111,7 +111,7 @@ test("короткое окно оставляет переключатели и
 
 test("скрины главной, каталога, корзины и оформления в двух темах", async ({ page }) => {
   fs.mkdirSync(shots, { recursive: true });
-  const cart = { "elfliq-watermelon:30": 2, "north:10": 1 };
+  const cart = { "elfliq:30": 2, "north:10": 1 };
   for (const theme of ["light", "dark"] as const) {
     await boot(page, theme, "ru", cart);
     await page.screenshot({ path: `${shots}/${theme}-home.png` });

@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 async function openShop(page: Page) {
   await page.addInitScript(() => {
     sessionStorage.setItem("elfin-age", "ok");
-    localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 }));
+    localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 }));
   });
   await page.goto("/");
   await expect(page.locator(".splash")).toHaveCount(0);
@@ -52,7 +52,7 @@ test("оформление и нижний бар не съезжают", async 
 
   await nav.getByRole("button", { name: "Каталог" }).click();
   await expect(page.getByRole("textbox", { name: "Поиск" })).toBeVisible();
-  await page.getByRole("article").filter({ hasText: "ELFLIQ" }).getByRole("button", { name: "Открыть" }).first().click();
+  await page.getByRole("article").filter({ hasText: "ELFLIQ" }).first().click();
   await expect(page.getByRole("button", { name: "Назад в каталог" })).toBeVisible();
   await page.getByRole("button", { name: "Назад в каталог" }).click();
   await nav.getByRole("button", { name: "Корзина" }).click();

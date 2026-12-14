@@ -1,5 +1,3 @@
-import { sectionLabel } from "./categoryRules";
-import { mediaFor } from "./productMedia";
 import { liquidGroup, manualLiquidQuantity, matchingSet, shelfPrices, tierUnitAt, unitCents } from "../shopRules.js";
 import { migrateLegacyBundle, physicalCart, readBundleKey } from "./setBundle";
 
@@ -31,196 +29,6 @@ export type Product = {
   catalogImage?: string;
   heroImage?: string;
 };
-
-export const products: Product[] = [
-  {
-    id: "elfliq-watermelon",
-    name: "ELFLIQ",
-    flavor: "Арбуз",
-    brand: "ELFLIQ",
-    category: "liquids",
-    price: 9.9,
-    availability: "in",
-    featured: true,
-    description: "30 мл. Объём выбирается на карточке.",
-    catalogImage: "/products/elfliq-watermelon.png",
-    heroImage: "/products/elfliq-watermelon.png",
-    variants: [
-      { id: "30", label: "30 мл", price: 9.9, availability: "in", stock: 6 },
-    ],
-  },
-  {
-    id: "chaser-lux-turbo-mint",
-    name: "CHASER LUX",
-    flavor: "Turbo Mint",
-    brand: "CHASER LUX",
-    category: "liquids1",
-    price: 0,
-    availability: "out",
-    featured: false,
-    preview: true,
-    description: "",
-    catalogImage: mediaFor("chaser-lux-turbo-mint")?.image,
-    heroImage: mediaFor("chaser-lux-turbo-mint")?.image,
-    variants: [
-      { id: "pack", label: "—", price: 0, availability: "out", stock: 0 },
-    ],
-  },
-  {
-    id: "chaser-fp-cherry",
-    name: "CHASER FP",
-    flavor: "Вишня",
-    brand: "CHASER FP",
-    category: "liquids1",
-    price: 0,
-    availability: "out",
-    featured: false,
-    preview: true,
-    description: "",
-    catalogImage: mediaFor("chaser-fp-cherry")?.image,
-    heroImage: mediaFor("chaser-fp-cherry")?.image,
-    variants: [
-      { id: "pack", label: "—", price: 0, availability: "out", stock: 0 },
-    ],
-  },
-  {
-    id: "hqd-grapey",
-    name: "HQD",
-    flavor: "Grapey",
-    brand: "HQD",
-    category: "liquids",
-    price: 0,
-    availability: "out",
-    featured: false,
-    preview: true,
-    description: "",
-    catalogImage: mediaFor("hqd-grapey")?.image,
-    heroImage: mediaFor("hqd-grapey")?.image,
-    variants: [
-      { id: "30", label: "30 мл", price: 0, availability: "out", stock: 0 },
-    ],
-  },
-  {
-    id: "vozol-strawberry-ice",
-    name: "VOZOL",
-    flavor: "Strawberry Ice",
-    brand: "VOZOL",
-    category: "liquids",
-    price: 0,
-    availability: "out",
-    featured: false,
-    preview: true,
-    description: "",
-    catalogImage: mediaFor("vozol-strawberry-ice")?.image,
-    heroImage: mediaFor("vozol-strawberry-ice")?.image,
-    variants: [
-      { id: "pack", label: "—", price: 0, availability: "out", stock: 0 },
-    ],
-  },
-  {
-    id: "xros-5-mini",
-    name: "XROS 5 MINI",
-    flavor: "VAPORESSO",
-    category: "POD",
-    price: 0,
-    availability: "out",
-    featured: false,
-    preview: true,
-    description: "",
-    catalogImage: mediaFor("xros-5-mini")?.image,
-    heroImage: mediaFor("xros-5-mini")?.image,
-    variants: [
-      { id: "pack", label: "—", price: 0, availability: "out", stock: 0 },
-    ],
-  },
-  {
-    id: "north",
-    name: "Северный",
-    flavor: "Ледяная мята",
-    category: "Мята",
-    price: 9.9,
-    oldPrice: 12.5,
-    availability: "in",
-    featured: true,
-    description: "Холодный мятный профиль. На карточке можно выбрать объём.",
-    variants: [
-      { id: "10", label: "10 мл", price: 9.9, oldPrice: 12.5, availability: "in", stock: 8 },
-      { id: "30", label: "30 мл", price: 16.5, availability: "low", stock: 2 },
-      { id: "50", label: "50 мл", price: 24, availability: "out", stock: 0 },
-    ],
-  },
-  {
-    id: "clear",
-    name: "Ясный",
-    flavor: "Белая ягода",
-    category: "Ягода",
-    price: 8.5,
-    availability: "in",
-    featured: true,
-    description: "Светлый ягодный профиль без дополнительных акцентов.",
-    variants: [
-      { id: "10", label: "10 мл", price: 8.5, availability: "in", stock: 6 },
-      { id: "30", label: "30 мл", price: 14, availability: "out", stock: 0 },
-    ],
-  },
-  {
-    id: "quiet",
-    name: "Тихий",
-    flavor: "Холодный лес",
-    category: "Холод",
-    price: 10,
-    oldPrice: 11.5,
-    availability: "low",
-    featured: false,
-    description: "Сдержанный холодный профиль. Остаток небольшой.",
-    variants: [
-      { id: "10", label: "10 мл", price: 10, oldPrice: 11.5, availability: "low", stock: 3 },
-    ],
-  },
-  {
-    id: "snow",
-    name: "Первый снег",
-    flavor: "Мята и лёд",
-    category: "Мята",
-    price: 9.5,
-    availability: "out",
-    featured: false,
-    description: "Мятный профиль. Сейчас нет ни одного объёма.",
-    variants: [
-      { id: "10", label: "10 мл", price: 9.5, availability: "out", stock: 0 },
-      { id: "30", label: "30 мл", price: 15, availability: "out", stock: 0 },
-    ],
-  },
-  {
-    id: "sapphire",
-    name: "Сапфир",
-    flavor: "Тёмная ягода",
-    category: "Ягода",
-    price: 11,
-    availability: "in",
-    featured: false,
-    description: "Плотный ягодный профиль в двух объёмах.",
-    variants: [
-      { id: "10", label: "10 мл", price: 11, availability: "in", stock: 5 },
-      { id: "30", label: "30 мл", price: 19, oldPrice: 21, availability: "in", stock: 4 },
-    ],
-  },
-  {
-    id: "frost",
-    name: "Иней",
-    flavor: "Чистый холод",
-    category: "Холод",
-    price: 8.9,
-    availability: "in",
-    featured: false,
-    description: "Чистый холодный профиль, один объём.",
-    variants: [
-      { id: "10", label: "10 мл", price: 8.9, availability: "in", stock: 7 },
-    ],
-  },
-];
-
-export const categories = ["Все", ...new Set(products.map((item) => sectionLabel(item.category)))];
 
 export function euro(value: number, locale = "de-DE") {
   return new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" }).format(value);
@@ -294,11 +102,11 @@ export function quantityOffer(category: string, rowPrice?: number, brand?: strin
 }
 
 export function findProduct(id: string) {
-  return sheetCatalog.find((item) => item.id === id) ?? products.find((item) => item.id === id) ?? null;
+  return sheetCatalog.find((item) => item.id === id) ?? null;
 }
 
 export function catalogVariants() {
-  return (sheetCatalog.length ? sheetCatalog : products).flatMap((product) => product.variants.map((variant) => ({ product, variant })));
+  return sheetCatalog.flatMap((product) => product.variants.map((variant) => ({ product, variant })));
 }
 
 export function defaultVariant(product: Product) {

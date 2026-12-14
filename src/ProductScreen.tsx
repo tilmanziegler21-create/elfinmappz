@@ -6,7 +6,7 @@ import { preloadImages } from "./ImagePreloader";
 import { isPodCategory, sectionLabel } from "./categoryRules";
 import { ProductFloatStage } from "./ProductFloatStage";
 import { lineTitle } from "./catalogLine";
-import { mediaByBrand, mediaBySku, mediaFor } from "./productMedia";
+import { mediaByBrand, mediaBySku } from "./productMedia";
 import { VariantBottomSheet } from "./VariantBottomSheet";
 import { addPulse, liteMotion, productTap } from "./productMotion";
 import {
@@ -19,7 +19,6 @@ import {
   quantityOffer,
   lineKey,
   stockLine,
-  products,
   type Variant,
 } from "./products";
 import { physicalCart } from "./setBundle";
@@ -88,7 +87,6 @@ export function ProductScreen({
   useEffect(() => {
     const currentImage = findProduct(productId);
     preloadImages([currentImage?.heroImage], "soon");
-    preloadImages(products.filter((item) => item.id !== productId).map((item) => item.heroImage), "idle");
   }, [productId]);
 
   useEffect(() => {
@@ -120,11 +118,8 @@ export function ProductScreen({
   const hardware = isPodCategory(current.category) || cartridge;
   const flavorChoice = !hardware && current.variants.some((item) => item.label !== "—" && !/\d+\s*мл/i.test(item.label))
     && !current.variants.some((item) => /\d+\s*мл/i.test(item.label));
-  const demo = products.includes(current);
   const picturedVariant = variant ?? (current.variants.length === 1 ? current.variants[0] : null);
-  const media = demo
-    ? mediaFor(current.id)
-    : (picturedVariant ? mediaBySku(picturedVariant.id, picturedVariant.label) : null) ?? mediaByBrand(lineTitle(current), current.id);
+  const media = (picturedVariant ? mediaBySku(picturedVariant.id, picturedVariant.label) : null) ?? mediaByBrand(lineTitle(current), current.id);
   const setNo = setNumberOf(current);
   const heroImage = setNo ? setShot(setNo, theme) : media?.image;
   const preset = media?.scene;
@@ -176,7 +171,7 @@ export function ProductScreen({
           <ProductFloatStage
               key={heroImage ?? "no-photo"}
               image={heroImage}
-              label={!demo && picturedVariant ? `${current.name} · ${picturedVariant.label}` : current.name}
+              label={picturedVariant ? `${current.name} · ${picturedVariant.label}` : current.name}
               frameKey={current.id}
               lite={lite}
               preset={preset}

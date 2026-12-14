@@ -56,7 +56,7 @@ test("каталог не держит светлую подложку", async (
   const word = await paint(page, ".catalog-word");
   expect(luminance(word.color) ?? 0).toBeGreaterThan(180);
   await page.screenshot({ path: `${shots}/catalog-fixed.png` });
-  await page.getByRole("button", { name: "Открыть" }).first().click();
+  await page.locator("article[data-card=catalog]").first().click();
   await expect(page.getByRole("button", { name: "Назад в каталог" })).toBeVisible();
   await page.screenshot({ path: `${shots}/product-fixed.png` });
   await page.getByRole("button", { name: "Назад в каталог" }).click();
@@ -68,7 +68,7 @@ test("каталог не держит светлую подложку", async (
 
 test("итог корзины тёмный, а кнопки количества читаются", async ({ page }) => {
   fs.mkdirSync(shots, { recursive: true });
-  await openShop(page, { "elfliq-watermelon:30": 2, "north:10": 1, "frost:10": 1 });
+  await openShop(page, { "elfliq:30": 2, "north:10": 1, "frost:10": 1 });
   await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Корзина" }).click();
   const bar = await paint(page, ".cart-bar");
   const amount = await paint(page, ".cart-bar .cart-amount");
@@ -103,7 +103,7 @@ test("итог корзины тёмный, а кнопки количества
 test("короткое окно оставляет итог и оформление над навигацией", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 500 });
   await openShop(page, {
-    "elfliq-watermelon:30": 2,
+    "elfliq:30": 2,
     "north:10": 1,
     "north:30": 1,
     "clear:10": 1,
@@ -123,7 +123,7 @@ test("короткое окно оставляет итог и оформлен�
 });
 
 const stocked = {
-  "elfliq-watermelon:30": 1,
+  "elfliq:30": 1,
   "north:10": 1,
   "north:30": 1,
   "clear:10": 1,
@@ -135,7 +135,7 @@ const stocked = {
 
 test("один товар не оставляет пустоту перед итогом", async ({ page }) => {
   fs.mkdirSync(shots, { recursive: true });
-  await openShop(page, { "elfliq-watermelon:30": 1 });
+  await openShop(page, { "elfliq:30": 1 });
   await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Корзина" }).click();
   const item = await page.locator(".cart-item").boundingBox();
   const bar = await page.locator(".cart-bar").boundingBox();
@@ -175,7 +175,7 @@ test("корзина читается на узких и коротких окн
   ];
   for (const size of sizes) {
     await page.setViewportSize(size);
-    await openShop(page, { "elfliq-watermelon:30": 2, "north:10": 1, "frost:10": 1 });
+    await openShop(page, { "elfliq:30": 2, "north:10": 1, "frost:10": 1 });
     await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Корзина" }).click();
     const bar = await paint(page, ".cart-bar");
     expect(luminance(bar.background) ?? 255).toBeLessThan(40);
@@ -196,7 +196,7 @@ test("тёмные поверхности на uk и de", async ({ page }) => {
       localStorage.setItem("elfin-lang", code);
       localStorage.setItem("elfin-lang-manual", "1");
     }, lang);
-    await openShop(page, { "elfliq-watermelon:30": 1 });
+    await openShop(page, { "elfliq:30": 1 });
     await page.getByRole("navigation").getByRole("button", { name: cartName }).click();
     const bar = await paint(page, ".cart-bar");
     const amount = await paint(page, ".cart-bar .cart-amount");

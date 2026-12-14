@@ -71,13 +71,13 @@ npm run telegram:webhook:setup
 
 ## Google Sheets
 
-Книга «Muenchen» с вкладками `*_MU` не является источником Hamburg. Пока нет `products_HH`, `LiquidPrices_HH`, `couriers_HH`, `orders_HH` и `metrics_HH`, каталог отвечает `SHEETS_HH_MISSING` и не подменяется демо-товарами, если `DEMO_CATALOG` не равен `1`. На Render демо-каталог не включайте.
+Книга «Muenchen» с вкладками `*_MU` не является источником Hamburg. Пока нет `products_HH`, `LiquidPrices_HH`, `couriers_HH`, `orders_HH` и `metrics_HH`, каталог отвечает `SHEETS_HH_MISSING`. Демо-каталог убран: ошибка таблицы не подменяется товарами.
 
 Запись в таблицу кодом не включается.
 
 Гейт заказов закрыт по умолчанию. Для проверенной книги Hamburg он требует `ENABLE_LIVE_ORDERS=1`, `SHEETS_TAB_CODE=HH` и `SHEETS_CONFIRMED_WAREHOUSE_ID`, совпадающий с `GOOGLE_SHEETS_SPREADSHEET_ID`. Остатки для заказа берутся только из `products_HH`; записи в Google Sheets этот гейт не разрешает.
 
-Для локальных fixtures нужны `ORDER_FIXTURES=1` и `ENABLE_LIVE_ORDERS=1` в `NODE_ENV=test` или в dev с `DEMO_CATALOG=1`. `ORDER_FIXTURE_NOW` фиксирует время расчёта слотов только в таком окружении. Production не принимает fixtures.
+Для локальных fixtures нужны `ORDER_FIXTURES=1` и `ENABLE_LIVE_ORDERS=1` в `NODE_ENV=test`. `ORDER_FIXTURE_NOW` фиксирует время расчёта слотов только в таком окружении. Production не принимает fixtures.
 
 ## Хранение
 

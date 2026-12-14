@@ -11,7 +11,6 @@ const child = spawn("node", ["server/index.js"], {
     PORT: String(port),
     JWT_SECRET: "elfin-auth-test",
     DATA_DIR: `/tmp/elfin-auth-${Date.now()}`,
-    DEMO_CATALOG: "1",
     CITY_CODE: "HH",
     TELEGRAM_BOT_TOKEN: token,
     TELEGRAM_BOT_USERNAME: "elfin_test_bot",

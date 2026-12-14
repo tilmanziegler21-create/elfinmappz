@@ -89,7 +89,7 @@ test("бренды жидкостей переключаются и сбрасы
 test("кнопка каталога называется так же, как действует", async ({ page }) => {
   await openShop(page);
   await page.getByRole("button", { name: "Каталог", exact: true }).click();
-  const open = page.getByRole("button", { name: "Открыть" }).first();
+  const open = page.locator("article[data-card=catalog]").first();
   await expect(open).toBeVisible();
   await open.click();
   await expect(page).toHaveURL(/#product\//);
@@ -486,7 +486,7 @@ test("корзина удаляет позицию и возвращает её"
 });
 
 test("оформление без имени и адреса показывает Telegram ID", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
   await openShop(page);
   await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Корзина" }).click();
   await page.getByRole("button", { name: "К оформлению" }).click();
@@ -721,7 +721,7 @@ test("админ отменяет, курьер подтверждает выд�
 });
 
 test("без входа оформление называет Telegram и не чистит корзину", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
   await page.route("**/api/config", async (route) => {
     const response = await route.fetch();
     const json = await response.json();
@@ -736,11 +736,11 @@ test("без входа оформление называет Telegram и не �
   await expect(page.getByText("Откройте магазин через Telegram, чтобы подтвердить заказ.")).toBeVisible();
   await confirm.click({ force: true });
   await expect(confirm).toBeDisabled();
-  expect(await page.evaluate(() => localStorage.getItem("elfin-cart"))).toContain("elfliq-watermelon:30");
+  expect(await page.evaluate(() => localStorage.getItem("elfin-cart"))).toContain("elfliq:30");
 });
 
 test("закрытый гейт заказов блокирует оформление", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
   await page.route("**/api/config", async (route) => {
     const response = await route.fetch();
     const json = await response.json();
@@ -751,16 +751,16 @@ test("закрытый гейт заказов блокирует оформле
   await page.getByRole("button", { name: "К оформлению" }).click();
   await expect(page.getByText("Оформление заказов пока недоступно.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Подтвердить заказ" })).toBeDisabled();
-  expect(await page.evaluate(() => localStorage.getItem("elfin-cart"))).toContain("elfliq-watermelon:30");
+  expect(await page.evaluate(() => localStorage.getItem("elfin-cart"))).toContain("elfliq:30");
 });
 
 test("отказ API оставляет корзину и показывает причину", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
   let mode = "pass";
   await page.route("**/api/order/create", (route) => {
     if (mode === "down") return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "ORDERS_NEED_DATABASE" }) });
     if (mode === "abort") return route.abort();
-    if (mode === "missing") return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "Product not found: elfliq-watermelon:30" }) });
+    if (mode === "missing") return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "Product not found: elfliq:30" }) });
     return route.continue();
   });
   await openShop(page);
@@ -780,7 +780,7 @@ test("отказ API оставляет корзину и показывает �
   mode = "abort";
   await page.getByRole("button", { name: "Подтвердить заказ" }).click();
   await expect(page.getByRole("alert")).toContainText("Заказ не удалось сохранить. Попробуйте ещё раз.");
-  expect(await page.evaluate(() => localStorage.getItem("elfin-cart"))).toContain("elfliq-watermelon:30");
+  expect(await page.evaluate(() => localStorage.getItem("elfin-cart"))).toContain("elfliq:30");
   await page.getByRole("button", { name: "Закрыть", exact: true }).click();
   await expect(page.getByText("9,90 €").first()).toBeVisible();
 });
@@ -804,7 +804,7 @@ test("история показывает 401, 500 и повтор", async ({ pa
 });
 
 test("сохранённый заказ остаётся успешным и даёт связь с курьером", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
   let creates = 0;
   await page.route("**/api/order/create", async (route) => {
     creates += 1;
@@ -836,7 +836,7 @@ test("сохранённый заказ остаётся успешным и д�
 });
 
 test("повтор подтверждения сохраняет встречу после смены дня и закрытия гейта", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
   let closed = false;
   let creates = 0;
   const confirmations: unknown[] = [];

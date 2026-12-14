@@ -14,7 +14,6 @@ test("an order can be booked for today, tomorrow and the day after tomorrow", as
     RENDER_DISK_MOUNT: "",
     CITY_CODE: "HH",
     CITY_CODES: "HH",
-    DEMO_CATALOG: "1",
     SHEETS_CATALOG: "0",
     SHEETS_TAB_CODE: "HG",
     SHEETS_CONFIRMED_WAREHOUSE_ID: "",

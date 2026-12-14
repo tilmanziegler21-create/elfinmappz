@@ -39,7 +39,7 @@ test("проверенный Telegram заполняет оформление и
   const id = "9007199254740993";
   const now = Math.floor(Date.now() / 1000);
   await installTelegram(page, signInitData(`{"id":${id},"first_name":"Лея","last_name":"Норд","username":"leya"}`, now, bot));
-  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
   await openShop(page);
   await page.getByRole("button", { name: "Профиль" }).click();
   await expect(page.getByText(id)).toBeVisible();
@@ -110,7 +110,7 @@ test("кнопка бота берётся только из настроенн�
     json.botUsername = "elfin_market_bot";
     await route.fulfill({ response, json });
   });
-  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq-watermelon:30": 1 })));
+  await page.addInitScript(() => localStorage.setItem("elfin-cart", JSON.stringify({ "elfliq:30": 1 })));
   await page.goto("/");
   await expect(page.locator(".splash")).toHaveCount(0);
   await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Корзина" }).click();

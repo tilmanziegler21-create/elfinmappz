@@ -5,7 +5,7 @@ import { preloadImages } from "./ImagePreloader";
 import { productTap } from "./productMotion";
 import { lineTitle } from "./catalogLine";
 import { brandGroup, isPodCategory, shopSection } from "./categoryRules";
-import { euro, lineUnit, products, stockLine, unitsFor, type Product } from "./products";
+import { euro, lineUnit, stockLine, unitsFor, type Product } from "./products";
 import { cardItem, cardList, tapSpring } from "./motion";
 import { readSaved, SAVED_EVENT, writeSaved } from "./saved";
 import { useI18n } from "./i18n";
@@ -66,7 +66,7 @@ export function Catalog({
 }: {
   cart: Record<string, number>;
   items: Product[];
-  mode: "loading" | "demo" | "live" | "error";
+  mode: "loading" | "live" | "error";
   bannerVisit: { section: CatalogSection } | null;
   onAdd: (id: string, qty?: number, variantId?: string) => "added" | "limit" | "unavailable";
   onAddBundle: (offerId: string, lines: Record<string, number>) => "added" | "limit" | "unavailable";
@@ -85,7 +85,7 @@ export function Catalog({
   const { query, section, brand, savedOnly, inStock } = filters;
 
   const source = useMemo(
-    () => (mode === "demo" ? products.filter((item) => shopSection(item.category)) : items),
+    () => items,
     [mode, items],
   );
   const brandChoices = useMemo(() => {
@@ -103,7 +103,7 @@ export function Catalog({
   }, [filters]);
 
   useEffect(() => {
-    if (mode !== "demo" && mode !== "live") return;
+    if (mode !== "live") return;
     preloadImages(source.map((item) => item.catalogImage), "soon");
     preloadImages(source.map((item) => item.heroImage), "idle");
     const sync = () => setSaved(readSaved());
@@ -137,8 +137,8 @@ export function Catalog({
   }, [source, query, section, brand, savedOnly, saved, inStock]);
 
   const catalogEmpty = mode === "live" && source.length === 0;
-  const building = section === "Наборы" && (mode === "demo" || mode === "live");
-  const showGrid = (mode === "demo" || mode === "live") && visible.length > 0 && !building;
+  const building = section === "Наборы" && mode === "live";
+  const showGrid = mode === "live" && visible.length > 0 && !building;
   const setPods = source.filter((item) => isPodCategory(item.category) && !item.preview);
   const setLiquids = source.filter((item) => item.category.trim().toLowerCase() === "liquids" && !item.preview);
   const setCartridges = source.filter((item) => item.category.trim().toLowerCase() === "cartridge" && !item.preview);
@@ -251,14 +251,12 @@ export function Catalog({
         />
       ) : null}
 
-      {mode === "demo" ? <p className="catalog-demo">{t("catalog.demoNote")}</p> : null}
-
       {mode !== "error" && mode !== "loading" && !catalogEmpty && visible.length === 0 && !building ? (
         <EmptyState
           variant="search"
           size="sm"
-          title={savedOnly ? t("catalog.noneSaved") : inStock && mode === "demo" ? t("catalog.noStock") : t("catalog.none")}
-          description={savedOnly ? t("catalog.noneSavedText") : inStock && mode === "demo" ? t("catalog.noStockText") : t("catalog.noneText")}
+          title={savedOnly ? t("catalog.noneSaved") : t("catalog.none")}
+          description={savedOnly ? t("catalog.noneSavedText") : t("catalog.noneText")}
           primaryAction={{ label: t("catalog.reset"), onClick: resetFilters }}
         />
       ) : null}
@@ -272,7 +270,7 @@ export function Catalog({
         </div>
       ) : null}
 
-      {showGrid && (mode === "demo" || mode === "live") ? (
+      {showGrid ? (
         <section className="catalog-section">
           <div className="catalog-head">
             <h2 className="section-label">{t("header.catalog")}</h2>
@@ -285,7 +283,7 @@ export function Catalog({
               {t("catalog.byStock")}
             </button>
           </div>
-          <ProductGrid items={visible} cart={cart} saved={saved} mode={mode} onAdd={onAdd} onOpen={onOpen} onToggle={toggleSaved} reduce={Boolean(reduce)} />
+          <ProductGrid items={visible} cart={cart} saved={saved} onAdd={onAdd} onOpen={onOpen} onToggle={toggleSaved} reduce={Boolean(reduce)} />
         </section>
       ) : null}
     </div>
@@ -296,7 +294,6 @@ function ProductGrid({
   items,
   cart,
   saved,
-  mode,
   onAdd,
   onOpen,
   onToggle,
@@ -305,7 +302,6 @@ function ProductGrid({
   items: Product[];
   cart: Record<string, number>;
   saved: string[];
-  mode: "demo" | "live";
   onAdd: (id: string) => void;
   onOpen: (id: string) => void;
   onToggle: (id: string) => void;
@@ -317,8 +313,7 @@ function ProductGrid({
     <motion.div className="shelf" initial={reduce ? false : "hidden"} animate="show" variants={cardList}>
       {items.map((item) => {
         const liked = saved.includes(item.id);
-        const demo = mode === "demo";
-        const chooseVariant = !demo && item.variants.length > 1;
+        const chooseVariant = item.variants.length > 1;
         const blocked = item.availability === "out" || item.preview;
         return (
           <motion.article
@@ -351,23 +346,23 @@ function ProductGrid({
             <h3 className="product-name">{setNumberOf(item) ? t(`set.${setNumberOf(item)}.title`) : lineTitle(item)}</h3>
             <p className="product-flavor">{setNumberOf(item) ? t(`set.${setNumberOf(item)}.line`) : productSummary(item, t)}</p>
             <p className="product-price">
-              <strong>{demo ? "—" : euro(lineUnit(item.category, item.price, 1, item.brand))}</strong>
-              {!demo && item.oldPrice ? <s>{euro(item.oldPrice)}</s> : null}
+              <strong>{euro(lineUnit(item.category, item.price, 1, item.brand))}</strong>
+              {item.oldPrice ? <s>{euro(item.oldPrice)}</s> : null}
             </p>
-            <p className={demo ? "stock" : `stock stock-${item.availability}`}>{demo ? t("catalog.demo") : stockLine(t, item.availability, item.variants.reduce((sum, variant) => sum + variant.stock, 0))}</p>
+            <p className={`stock stock-${item.availability}`}>{stockLine(t, item.availability, item.variants.reduce((sum, variant) => sum + variant.stock, 0))}</p>
             <motion.button
               type="button"
               className="btn btn-primary product-cta"
-              disabled={!demo && !chooseVariant && blocked}
-              whileTap={reduce || (!demo && !chooseVariant && blocked) ? undefined : productTap}
+              disabled={!chooseVariant && blocked}
+              whileTap={reduce || (!chooseVariant && blocked) ? undefined : productTap}
               transition={tapSpring}
               onClick={(event) => {
                 event.stopPropagation();
-                if (demo || chooseVariant || blocked) onOpen(item.id);
+                if (chooseVariant || blocked) onOpen(item.id);
                 else onAdd(item.id);
               }}
             >
-              {demo ? t("catalog.open") : chooseVariant ? t(hardwareOptions(item.category) ? "product.chooseVariant" : "catalog.choose") : blocked ? t("catalog.out") : unitsFor(cart, item.id) ? t("catalog.inCart", { count: unitsFor(cart, item.id) }) : t("catalog.add")}
+              {chooseVariant ? t(hardwareOptions(item.category) ? "product.chooseVariant" : "catalog.choose") : blocked ? t("catalog.out") : unitsFor(cart, item.id) ? t("catalog.inCart", { count: unitsFor(cart, item.id) }) : t("catalog.add")}
             </motion.button>
           </motion.article>
         );
