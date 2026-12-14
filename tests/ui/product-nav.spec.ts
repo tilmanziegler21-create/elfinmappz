@@ -83,10 +83,10 @@ test("из каталога товар возвращает поиск, филь
   await page.getByRole("button", { name: "Назад в каталог" }).click();
   await expect(page.getByRole("tab", { name: "Жидкости" })).toHaveAttribute("aria-selected", "true");
   await expect.poll(() => page.locator(".body").evaluate((node) => node.scrollTop)).toBe(scroll);
-  await page.getByRole("textbox", { name: "Поиск" }).fill("арбуз");
+  await page.getByRole("textbox", { name: "Поиск" }).fill("elfliq");
   await page.getByRole("article").filter({ hasText: "ELFLIQ" }).click();
   await page.getByRole("button", { name: "Назад в каталог" }).click();
-  await expect(page.getByRole("textbox", { name: "Поиск" })).toHaveValue("арбуз");
+  await expect(page.getByRole("textbox", { name: "Поиск" })).toHaveValue("elfliq");
   await expect(page.getByRole("tab", { name: "Жидкости" })).toHaveAttribute("aria-selected", "true");
 });
 

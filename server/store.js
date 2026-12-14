@@ -50,6 +50,13 @@ function seedSheet() {
       { sku: "sapphire:10", name: "Сапфир", category: "Ягода", price: 11, stock: 5, active: true, brand: "ELFIN" },
       { sku: "sapphire:30", name: "Сапфир", category: "Ягода", price: 19, stock: 4, active: true, brand: "ELFIN" },
       { sku: "frost:10", name: "Иней", category: "Холод", price: 8.9, stock: 7, active: true, brand: "ELFIN" },
+      { sku: "a1", name: "A1", category: "device", price: 8, stock: 4, active: true, brand: "LINE A" },
+      { sku: "a2", name: "A2", category: "device", price: 8, stock: 4, active: true, brand: "LINE B" },
+      { sku: "a3", name: "A3", category: "device", price: 8, stock: 4, active: true, brand: "LINE C" },
+      { sku: "a4", name: "A4", category: "device", price: 8, stock: 4, active: true, brand: "LINE D" },
+      { sku: "a5", name: "A5", category: "device", price: 8, stock: 4, active: true, brand: "LINE E" },
+      { sku: "a6", name: "A6", category: "device", price: 8, stock: 4, active: true, brand: "LINE F" },
+      { sku: "a7", name: "A7", category: "device", price: 8, stock: 4, active: true, brand: "LINE G" },
     ],
     couriers: [
       { courier_id: "courier-north", name: "Север", tg_id: "100000001", active: true, time_from: "12:00", time_to: "18:00", meeting_place: "Северный вход", phone: "491701112233" },

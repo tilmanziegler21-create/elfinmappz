@@ -63,7 +63,7 @@ test("баннеры бонусов и рефералов открывают р�
 
 test("карточки главной открывают свои товары", async ({ page }) => {
   await openShop(page);
-  for (const name of [/CHASER LUX/, /CHASER FP/, /HQD/]) {
+  for (const name of [/CHASER LUX/, /CHASER F\/P/, /HQD/]) {
     await page.getByRole("button", { name: "Главная" }).click();
     await page.getByRole("button", { name }).click();
     await expect(page).toHaveURL(/#product\//);
@@ -76,7 +76,7 @@ test("бренды жидкостей переключаются и сбрасы
   await openShop(page);
   await page.getByRole("button", { name: "Каталог", exact: true }).click();
   await page.getByRole("tab", { name: "Жидкости" }).click();
-  for (const brand of ["HQD", "VOZOL", "CHASER LUX", "CHASER F/P", "ELFLIQ"]) {
+  for (const brand of ["HQD", "VOZOL", "CHASER", "ELFLIQ"]) {
     await page.getByRole("tab", { name: brand, exact: true }).click();
     await expect(page.getByRole("tab", { name: brand, exact: true })).toHaveAttribute("aria-selected", "true");
     await page.getByRole("tab", { name: brand, exact: true }).click();
@@ -476,11 +476,12 @@ test("корзина удаляет позицию и возвращает её"
   await page.getByRole("button", { name: /ELFLIQ/ }).first().click();
   await page.getByRole("button", { name: /В корзину/ }).click();
   await page.getByRole("button", { name: /Корзина/ }).first().click();
-  await expect(page.getByText("9,90 €").first()).toBeVisible();
+  const cart = page.locator("section.is-current");
+  await expect(cart.getByText("9,90 €").first()).toBeVisible();
   await page.getByRole("button", { name: /Убрать ELFLIQ/ }).click();
   await expect(page.getByText("Корзина пуста")).toBeVisible();
   await page.getByRole("button", { name: "Вернуть" }).click();
-  await expect(page.getByText("9,90 €").first()).toBeVisible();
+  await expect(cart.getByText("9,90 €").first()).toBeVisible();
   await page.getByRole("button", { name: /Убрать ELFLIQ/ }).click();
   await expect(page.getByRole("button", { name: "В каталог" })).toBeVisible();
 });
@@ -782,7 +783,7 @@ test("отказ API оставляет корзину и показывает �
   await expect(page.getByRole("alert")).toContainText("Заказ не удалось сохранить. Попробуйте ещё раз.");
   expect(await page.evaluate(() => localStorage.getItem("elfin-cart"))).toContain("elfliq:30");
   await page.getByRole("button", { name: "Закрыть", exact: true }).click();
-  await expect(page.getByText("9,90 €").first()).toBeVisible();
+  await expect(page.locator("section.is-current").getByText("9,90 €").first()).toBeVisible();
 });
 
 test("история показывает 401, 500 и повтор", async ({ page }) => {

@@ -124,13 +124,13 @@ test("короткое окно оставляет итог и оформлен�
 
 const stocked = {
   "elfliq:30": 1,
-  "north:10": 1,
-  "north:30": 1,
-  "clear:10": 1,
-  "quiet:10": 1,
-  "sapphire:10": 1,
-  "sapphire:30": 1,
-  "frost:10": 1,
+  "line-a:a1": 1,
+  "line-b:a2": 1,
+  "line-c:a3": 1,
+  "line-d:a4": 1,
+  "line-e:a5": 1,
+  "line-f:a6": 1,
+  "line-g:a7": 1,
 };
 
 test("один товар не оставляет пустоту перед итогом", async ({ page }) => {
