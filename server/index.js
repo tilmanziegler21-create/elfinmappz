@@ -133,14 +133,18 @@ function checkoutSource() {
   return orderSourceMode(useLocalCatalog());
 }
 
+function stockRows(data) {
+  if (Array.isArray(data?.warehouseProducts) && data.warehouseProducts.length) return data.warehouseProducts;
+  return Array.isArray(data?.products) ? data.products : null;
+}
+
 async function checkoutCatalog() {
   const source = checkoutSource();
   if (source === "fixtures") return { source, products: workbook().products, couriers: workbook().couriers };
   if (source !== "sheets") return null;
   const data = await readHamburgSources();
-  return Array.isArray(data.warehouseProducts)
-    ? { ...data, source, products: data.warehouseProducts }
-    : null;
+  const products = stockRows(data);
+  return products ? { ...data, source, products } : null;
 }
 
 async function requireOrderGate(req, res, next) {
@@ -221,8 +225,8 @@ function shownStock(raw, products) {
 }
 
 function catalogRows(data) {
-  if (checkoutSource() === "sheets" && Array.isArray(data.warehouseProducts)) return data.warehouseProducts;
-  return withVoex(withPuffy(data.products));
+  const rows = checkoutSource() === "sheets" ? stockRows(data) : null;
+  return withVoex(withPuffy(rows || data.products));
 }
 
 function localProducts() {
@@ -1230,7 +1234,7 @@ app.get("/api/couriers", async (req, res) => {
       source: "sheets",
       city: "HH",
       warehouseConfirmed: warehouseConfirmed(false) && Array.isArray(data.warehouseProducts),
-      ordersAvailable: checkoutSource() === "sheets" && Array.isArray(data.warehouseProducts),
+      ordersAvailable: checkoutSource() === "sheets" && Boolean(stockRows(data)?.length),
       deliveryDate: berlinDate(now),
       couriers: data.couriers.map((item) => buyerCourier(item, now)),
     });

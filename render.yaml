@@ -24,7 +24,7 @@ services:
       - key: ENABLE_LIVE_WRITES
         value: "false"
       - key: ENABLE_LIVE_ORDERS
-        value: "false"
+        value: "true"
       - key: TELEGRAM_TEST_MODE
         value: "false"
       - key: TELEGRAM_POLLING
