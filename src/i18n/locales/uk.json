@@ -164,7 +164,7 @@
   "product.qtyTalk": "За домовленістю",
   "product.qtySave": "Економія {{sum}}",
   "product.qtyAbout": "Як рахується ціна",
-  "product.qtyInfo": "Ціни за 1, 2 і 3 штуки. Від 5 штук — за домовленістю.",
+  "product.qtyInfo": "Ціни за 1, 2 і 3 штуки. Від 4 штук ціна за штуку лишається як за 3.",
   "product.qtyInfoPack": "Ціни за 1, 2, 3 і від 5 штук.",
   "product.added": "Додано",
   "product.addedNote": "Позицію додано до кошика",

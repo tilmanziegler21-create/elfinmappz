@@ -1,4 +1,4 @@
-import { liquidGroup, manualLiquidQuantity, matchingSet, shelfPrices, tierUnitAt, unitCents } from "../shopRules.js";
+import { liquidGroup, matchingSet, shelfPrices, tierUnitAt, unitCents } from "../shopRules.js";
 import { migrateLegacyBundle, physicalCart, readBundleKey } from "./setBundle";
 
 export type Availability = "in" | "low" | "out";
@@ -72,8 +72,8 @@ export function lineUnit(category: string, rowPrice: number, quantity: number, b
   return unitCents(rowPrice, tierUnit(category, quantity, brand)) / 100;
 }
 
-export function needsLiquidQuote(category: string, qty: number, brand?: string) {
-  return shelfOn && liquidGroup(category, brand) === "liquids" && qty >= manualLiquidQuantity;
+export function needsLiquidQuote(_category?: string, _qty?: number, _brand?: string) {
+  return false;
 }
 
 export type QuantityStep = {
@@ -97,7 +97,6 @@ export function quantityOffer(category: string, rowPrice?: number, brand?: strin
     const save = Math.max(0, full - total);
     return { qty, total, full, save, percent: save > 0 ? Math.round((save / full) * 100) : 0, talk: false };
   });
-  if (bucket === "liquids") steps.push({ qty: manualLiquidQuantity, total: 0, full: 0, save: 0, percent: 0, talk: true });
   return { base, steps };
 }
 

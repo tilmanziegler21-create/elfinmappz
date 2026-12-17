@@ -1,4 +1,4 @@
-import { liquidGroup, manualLiquidQuantity, tierUnitAt, unitCents } from "../shopRules.js";
+import { liquidGroup, tierUnitAt, unitCents } from "../shopRules.js";
 export { shelfPrices } from "../shopRules.js";
 
 function splitRules(liquidPrices) {
@@ -52,7 +52,7 @@ export function calculateOrderPricing(items, liquidPrices) {
     subtotal: subtotal / 100,
     discount: discount / 100,
     ambiguous: rules.ambiguous,
-    requiresQuote: Boolean(rules.liquids && quantities.liquids >= manualLiquidQuantity),
+    requiresQuote: false,
   };
 }
 
@@ -84,7 +84,6 @@ export function priceOrder(items, liquidPrices, promoCode, user, promos) {
   const base = calculateOrderPricing(items, liquidPrices);
   if (!Number.isFinite(base.subtotal) || base.subtotal <= 0) return { ok: false, error: "INVALID_ORDER" };
   if (base.ambiguous) return { ok: false, error: "PRICE_RULES_AMBIGUOUS" };
-  if (base.requiresQuote) return { ok: false, error: "LIQUID_QUOTE_REQUIRED" };
   let discount = base.discount;
   let amount = Math.max(0, base.subtotal - discount);
   const promo = evaluatePromo(promoCode, amount, promos);

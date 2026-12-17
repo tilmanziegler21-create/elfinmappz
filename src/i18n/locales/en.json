@@ -164,7 +164,7 @@
   "product.qtyTalk": "On request",
   "product.qtySave": "Save {{sum}}",
   "product.qtyAbout": "How the price works",
-  "product.qtyInfo": "Prices for 1, 2 and 3. From 5, the price is on request.",
+  "product.qtyInfo": "Prices for 1, 2 and 3. From 4, the price per piece stays the same as for 3.",
   "product.qtyInfoPack": "Prices for 1, 2, 3 and from 5.",
   "product.added": "Added",
   "product.addedNote": "Added to the cart",

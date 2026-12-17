@@ -164,7 +164,7 @@
   "product.qtyTalk": "Nach Absprache",
   "product.qtySave": "Ersparnis {{sum}}",
   "product.qtyAbout": "Wie der Preis gilt",
-  "product.qtyInfo": "Preise für 1, 2 und 3 Stück. Ab 5 Stück nach Absprache.",
+  "product.qtyInfo": "Preise für 1, 2 und 3 Stück. Ab 4 Stück bleibt der Stückpreis wie bei 3.",
   "product.qtyInfoPack": "Preise für 1, 2, 3 und ab 5 Stück.",
   "product.added": "Hinzugefügt",
   "product.addedNote": "In den Warenkorb gelegt",

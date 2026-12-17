@@ -17,8 +17,8 @@ test("price tiers, mixed SKU prices and rounding in cents", () => {
   const standard = { price: 18, category: "liquids" };
   const premium = { price: 20, category: "liquids1" };
   assert.deepEqual([1, 2, 3, 4].map((quantity) => price([{ ...standard, quantity }]).total), [18, 32, 42, 56]);
-  assert.equal(price([{ ...standard, quantity: 5 }]).error, "LIQUID_QUOTE_REQUIRED");
-  assert.equal(price([{ ...standard, quantity: 6 }]).error, "LIQUID_QUOTE_REQUIRED");
+  assert.equal(price([{ ...standard, quantity: 5 }]).total, 70);
+  assert.equal(price([{ ...standard, quantity: 6 }]).total, 84);
   assert.deepEqual([1, 2, 3, 4, 5, 6].map((quantity) => price([{ ...premium, quantity }]).total), [20, 36, 51, 68, 75, 90]);
   assert.equal(price([{ ...standard, quantity: 2 }, { ...premium, category: "liquids", brand: "PUFFY 7%", quantity: 3 }]).total, 83);
   assert.equal(price([{ ...premium, brand: "VOEX", quantity: 3 }]).total, 51);
@@ -99,7 +99,7 @@ test("Hamburg API ignores obsolete €45 tier, reserves a set with separate item
   assert.equal(Object.keys(db().orders).length, 0);
   assert.equal(db().reservations.length, 0);
   assert.equal((await create([{ ...liquid, quantity: 3 }], 42, "three")).data.totalAmount, 42);
-  assert.equal((await create([{ ...liquid, quantity: 5 }], 70, "quote")).data.error, "LIQUID_QUOTE_REQUIRED");
+  assert.equal((await create([{ ...liquid, quantity: 5 }], 70, "quote")).data.totalAmount, 70);
   assert.equal((await create([{ ...chaser, quantity: 5 }], 75, "premium")).data.totalAmount, 75);
 
   const first = await create([set, liquid], 43, "set-first");
@@ -124,7 +124,7 @@ test("Hamburg API ignores obsolete €45 tier, reserves a set with separate item
   assert.ok(simultaneous.every((result) => result.status === 200 || result.data.error === "ORDER_IN_PROGRESS"));
   const repeated = await create([liquid], 18, "double");
   assert.equal(repeated.data.orderId, simultaneous.find((result) => result.status === 200).data.orderId);
-  assert.equal(Object.keys(db().orders).length, 6);
+  assert.equal(Object.keys(db().orders).length, 7);
 
   const schedule = (await call("/api/couriers?city=HH")).data;
   const confirm = { city: "HH", orderId: first.data.orderId, deliveryMethod: "pickup", courier_id: "qa", delivery_date: schedule.deliveryDate, delivery_time: schedule.couriers[0].slots[0] };

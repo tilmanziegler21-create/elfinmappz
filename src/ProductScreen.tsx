@@ -217,15 +217,9 @@ export function ProductScreen({
                 <strong>{t("product.qtyDeal")}</strong>
                 <button type="button" className="qty-deal-info" aria-expanded={dealNote} aria-label={t("product.qtyAbout")} onClick={() => setDealNote((value) => !value)}>i</button>
               </div>
-              {dealNote ? <p className="qty-deal-note">{offer.steps.some((step) => step.talk) ? t("product.qtyInfo") : t("product.qtyInfoPack")}</p> : null}
+              {dealNote ? <p className="qty-deal-note">{offer.steps.some((step) => step.qty >= 5) ? t("product.qtyInfoPack") : t("product.qtyInfo")}</p> : null}
               <div className="qty-deal-grid">
-                {offer.steps.map((step) => step.talk ? (
-                  <div key={step.qty} className="qty-step is-talk">
-                    <span>{t("product.qtyFive")}</span>
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 11.2a2.2 2.2 0 1 0-2.2-2.2 2.2 2.2 0 0 0 2.2 2.2Zm7.6 1a1.8 1.8 0 1 0-1.8-1.8 1.8 1.8 0 0 0 1.8 1.8ZM4.2 18.5v-1.1a2.6 2.6 0 0 1 2.6-2.6h2.8a2.6 2.6 0 0 1 2.6 2.6v1.1M13 18.5v-.8a2.2 2.2 0 0 1 2.2-2.2h1.6a2.2 2.2 0 0 1 2.2 2.2v.8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-                    <b>{t("product.qtyTalk")}</b>
-                  </div>
-                ) : (
+                {offer.steps.map((step) => (
                   <button
                     key={step.qty}
                     type="button"
