@@ -165,6 +165,26 @@ export function fitsBundle(key: string, cart: Record<string, number>) {
   return bundle.components.every((part) => part.variant.availability !== "out" && part.variant.stock - (used[part.key] ?? 0) >= part.qty);
 }
 
+let liveCampaigns: { kind: string; percent?: number; brand?: string; sku?: string }[] = [];
+
+export function setCampaigns(next: typeof liveCampaigns) {
+  liveCampaigns = Array.isArray(next) ? next : [];
+}
+
+function campaignOff(line: { product: Product; qty: number; unitPrice: number }) {
+  let off = 0;
+  for (const campaign of liveCampaigns) {
+    const brand = String(campaign.brand || "").trim().toLowerCase();
+    const sku = String(campaign.sku || "").trim();
+    if (sku && line.product.id !== sku) continue;
+    if (brand && String(line.product.brand || "").trim().toLowerCase() !== brand) continue;
+    if (!brand && !sku) continue;
+    if (campaign.kind === "bogo") off += Math.floor(line.qty / 3) * line.unitPrice;
+    if (campaign.kind === "percent") off += line.unitPrice * line.qty * Math.min(100, Math.max(0, Number(campaign.percent) || 0)) / 100;
+  }
+  return off;
+}
+
 export function priceCart(cart: Record<string, number>) {
   const entries = cartEntries(cart);
   const counts = { liquids: 0, liquids1: 0 };
@@ -176,15 +196,16 @@ export function priceCart(cart: Record<string, number>) {
   const lines = entries.map((line) => {
     const bucket = liquidGroup(line.category, line.product.brand);
     const unitPrice = lineUnit(line.category, line.variant.price, bucket ? counts[bucket] : 0, line.product.brand);
-    cents += Math.round(unitPrice * 100) * line.qty;
-    return { ...line, bucket, unitPrice, total: (Math.round(unitPrice * 100) * line.qty) / 100 };
+    const off = campaignOff({ product: line.product, qty: line.qty, unitPrice });
+    cents += Math.round(unitPrice * 100) * line.qty - Math.round(off * 100);
+    return { ...line, bucket, unitPrice, total: (Math.round(unitPrice * 100) * line.qty - Math.round(off * 100)) / 100 };
   });
   const bundles = Object.entries(cart).flatMap(([key, qty]) => {
     const bundle = qty === 1 ? bundleEntry(key) : null;
     return bundle ? [bundle] : [];
   });
   for (const bundle of bundles) cents += unitCents(bundle.price);
-  const requiresQuote = needsLiquidQuote("liquids", counts.liquids);
+  const requiresQuote = counts.liquids >= 5;
   return { lines, bundles, total: cents / 100, requiresQuote };
 }
 

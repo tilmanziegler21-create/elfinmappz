@@ -23,6 +23,7 @@ function emptyState() {
     items: [],
     reservations: [],
     promos: [],
+    campaigns: [],
     orderIdempotency: {},
     paymentIdempotency: {},
     notices: [],

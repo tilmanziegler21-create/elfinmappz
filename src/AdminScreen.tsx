@@ -49,6 +49,35 @@ export function AdminScreen({ token, city }: { token: string; city: string }) {
 
   return (
     <div className="order-list">
+      <form className="order-card" onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        void api("/api/admin/campaigns", {
+          method: "POST",
+          token,
+          body: {
+            title: data.get("title"),
+            kind: data.get("kind"),
+            percent: Number(data.get("percent") || 0),
+            brand: data.get("brand"),
+            startsAt: data.get("startsAt"),
+            endsAt: data.get("endsAt"),
+            active: true,
+          },
+        }).then(() => event.currentTarget.reset()).catch((reason: Error) => setError(reason.message));
+      }}>
+        <h2>Акция</h2>
+        <input name="title" placeholder="Название" required />
+        <select name="kind" defaultValue="percent">
+          <option value="percent">Процент</option>
+          <option value="bogo">1+1=3</option>
+        </select>
+        <input name="percent" type="number" min="0" max="100" placeholder="Процент" />
+        <input name="brand" placeholder="Бренд" required />
+        <input name="startsAt" type="datetime-local" />
+        <input name="endsAt" type="datetime-local" />
+        <button type="submit" className="btn btn-primary">Сохранить акцию</button>
+      </form>
       {error ? <p className="checkout-error" role="alert">{error}</p> : null}
       {orders.length === 0 ? <p className="empty-text">Заказов нет.</p> : null}
       {orders.map((order) => {
@@ -62,6 +91,16 @@ export function AdminScreen({ token, city }: { token: string; city: string }) {
               <span className={`order-status is-${order.status}`}>{customerStatus[order.status] || order.status}</span>
             </div>
             <p>{order.place || "Без адреса"} · {order.time || "без времени"}</p>
+            {order.pricePending ? (
+              <form className="choice-row" onSubmit={(event) => {
+                event.preventDefault();
+                const value = Number(new FormData(event.currentTarget).get("price"));
+                void api("/api/admin/orders/price", { method: "POST", token, body: { orderId: order.orderId, totalAmount: value } }).then(load).catch((reason: Error) => setError(reason.message));
+              }}>
+                <input name="price" type="number" min="0.01" step="0.01" placeholder="Цена от менеджера" required />
+                <button type="submit" className="btn btn-primary choice-btn">Сохранить цену</button>
+              </form>
+            ) : null}
             <div className="choice-row">
               {step ? <button type="button" className="btn btn-primary choice-btn" disabled={busyId === order.orderId} onClick={() => setStatus(order.orderId, step.status)}>{busyId === order.orderId ? "Сохраняем" : step.label}</button> : null}
               {canCancel ? <button type="button" className="btn btn-ghost choice-btn" disabled={busyId === order.orderId} onClick={() => setStatus(order.orderId, "cancelled")}>Отменить</button> : null}

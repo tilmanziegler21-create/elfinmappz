@@ -16,13 +16,14 @@ import { CountBump } from "./CountBump";
 import { ProductScreen } from "./ProductScreen";
 import { catalogIdentity, lineTitle } from "./catalogLine";
 import { mediaByBrand, mediaBySku } from "./productMedia";
-import { CART_KEY, clampLineQty, defaultVariant, euro, findProduct, fitsBundle, lineKey, lineUnit, quantityOffer, readLooseCart, sanitizeCart, setShelfPrices, setSheetCatalog, setStockCounts, type Availability, type Product, type Variant } from "./products";
+import { CART_KEY, clampLineQty, defaultVariant, euro, findProduct, fitsBundle, lineKey, lineUnit, quantityOffer, readLooseCart, sanitizeCart, setCampaigns, setShelfPrices, setSheetCatalog, setStockCounts, type Availability, type Product, type Variant } from "./products";
 import { bundleKey, clearLegacyBundle, physicalCart, readBundleKey } from "./setBundle";
 import { sectionItem, sectionList, tapSpring } from "./motion";
 import { prewarmImages } from "./ImagePreloader";
 import { languageName, languages, useI18n, type Lang } from "./i18n";
 import { setNumberOf, setShot } from "./setCopy";
 import { ClubMenu, type ClubData, type ClubView } from "./ClubMenu";
+import { HomeSlider } from "./HomeSlider";
 import { useTheme } from "./theme";
 import { flavorText } from "./lineLabel";
 
@@ -174,6 +175,8 @@ export function App() {
   const catalogScroll = useRef(0);
   const opening = useRef<string | null>(null);
   const [cart, setCart] = useState<Record<string, number>>(readLooseCart);
+  const [cartHint, setCartHint] = useState(false);
+  const [promoBrands, setPromoBrands] = useState<string[]>([]);
   const [cartAdjusted, setCartAdjusted] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   setStockCounts(session?.user.status === "admin" || session?.user.status === "courier");
@@ -371,6 +374,10 @@ export function App() {
     if (!configReady || catalogMode === "error") return;
     let alive = true;
     if (catalogMode === "loading") {
+      api<{ campaigns?: { kind: string; percent?: number; brand?: string; sku?: string }[] }>("/api/campaigns").then((data) => {
+        setCampaigns(data.campaigns || []);
+        setPromoBrands((data.campaigns || []).map((item) => String(item.brand || "").trim()).filter(Boolean));
+      }).catch(() => undefined);
       api<{ source?: string; products?: SheetRow[]; liquidPrices?: unknown }>(`/api/catalog?city=${encodeURIComponent(shopCity)}`, { token: session?.token })
         .then((data) => {
           if (!alive) return;
@@ -545,6 +552,10 @@ export function App() {
     const next = { ...cartRef.current, [key]: have + qty };
     cartRef.current = next;
     setCart(next);
+    if (!localStorage.getItem("elfin-cart-hint")) {
+      localStorage.setItem("elfin-cart-hint", "1");
+      setCartHint(true);
+    }
     return "added";
   }
 
@@ -652,6 +663,7 @@ export function App() {
                   onProduct={openProduct}
                   shelf={catalogMode === "live" ? liveProducts.filter((item) => shopSection(item.category) !== "Наборы").slice(0, 4) : []}
                   liquids={catalogMode === "live" ? liveProducts.filter((item) => item.category.trim().toLowerCase() === "liquids" || item.category.trim().toLowerCase() === "liquids1") : []}
+                  promos={catalogMode === "live" ? liveProducts.filter((item) => promoBrands.some((brand) => brand.toLowerCase() === String(item.brand || "").toLowerCase())).slice(0, 4) : []}
                   live={catalogMode === "live"}
                   onClub={(view) => showScreen("profile", view)}
                 />
@@ -747,6 +759,12 @@ export function App() {
       </div>
 
       {age === "ok" ? (
+        <>
+          {cartHint ? (
+            <button type="button" className="cart-hint" onClick={() => setCartHint(false)}>
+              Товар в корзине. Нажмите «Корзина» внизу, чтобы оформить заказ.
+            </button>
+          ) : null}
           <nav className="nav" aria-label={t("nav.label")} inert={checkoutOpen ? true : undefined}>
             {screens.map((item) => {
               const active = item.id === screen || (screen === "checkout" && item.id === "cart") || ((screen === "courier" || screen === "admin") && item.id === "profile");
@@ -775,7 +793,8 @@ export function App() {
               );
             })}
           </nav>
-        ) : null}
+        </>
+      ) : null}
       {checkoutHeld ? (
         <div className={checkoutOpen ? "sheet-layer is-open" : "sheet-layer"} aria-hidden={!checkoutOpen} inert={!checkoutOpen ? true : undefined}>
           <button type="button" className="sheet-scrim" aria-label={t("checkout.closeSheet")} onClick={() => setCheckoutOpen(false)} />
@@ -789,6 +808,7 @@ export function App() {
               authPhase={authPhase}
               payments={payments}
               botUrl={botUrl}
+              invitePoints={club?.invitePoints || 0}
               couriers={couriers}
               ordersAvailable={ordersEnabled && delivery.available}
               deliveryDate={delivery.date}
@@ -848,6 +868,7 @@ function Home({
   onProduct,
   shelf,
   liquids,
+  promos,
   live,
   onClub,
 }: {
@@ -855,6 +876,7 @@ function Home({
   onProduct: (id: string, qty?: number) => void;
   shelf: Product[];
   liquids: Product[];
+  promos: Product[];
   live: boolean;
   onClub: (view: ClubView) => void;
 }) {
@@ -944,19 +966,16 @@ function Home({
       {focus === "home" ? (
         <>
           <h2 className="home-keep">{t("home.together")}</h2>
-          <div className="home-slides">
-            {([
-              ["/assets/home/slides/restock.jpg", "Жидкости", "home.bannerRestock"],
-              [`/assets/home/promo/place-${theme}.jpg`, "Все", "home.bannerCatalog"],
-              ["/assets/home/slides/popular.jpg", "Все", "home.bannerPopular"],
-              ["/assets/home/slides/new.jpg", "Устройства", "home.bannerNew"],
-              ["/assets/home/slides/back.jpg", "Жидкости", "home.bannerBack"],
-            ] as const).map(([src, section, label]) => (
-              <button key={label} type="button" className="home-slide" aria-label={t(label)} onClick={() => onCatalog(section)}>
-                <img src={src} alt="" style={label === "home.bannerCatalog" ? { objectFit: "contain" } : undefined} />
-              </button>
-            ))}
-          </div>
+          <HomeSlider
+            slides={[
+              { src: "/assets/home/slides/restock.jpg", section: "Жидкости", label: t("home.bannerRestock") },
+              { src: `/assets/home/promo/place-${theme}.jpg`, section: "Все", label: t("home.bannerCatalog") },
+              { src: "/assets/home/slides/popular.jpg", section: "Все", label: t("home.bannerPopular") },
+              { src: "/assets/home/slides/new.jpg", section: "Устройства", label: t("home.bannerNew") },
+              { src: "/assets/home/slides/back.jpg", section: "Жидкости", label: t("home.bannerBack") },
+            ]}
+            onOpen={(section) => onCatalog(section as CatalogSection)}
+          />
           <div className="home-cat-head">
             <h2>{t("home.categories")}</h2>
             <button type="button" className="home-all" onClick={() => onCatalog("Все")}>{t("home.allCatalog")}</button>
@@ -1024,6 +1043,22 @@ function Home({
             </button>
           ))}
         </div>
+        <button type="button" className="btn btn-primary home-catalog-btn" onClick={() => onCatalog("Все")}>{t("home.seeCatalog")}</button>
+        {promos.length ? (
+          <>
+            <div className="home-shelf-head"><h2>Акции</h2></div>
+            <div className="shelf">
+              {promos.map((item) => (
+                <button key={item.id} type="button" className="product home-card" onClick={() => onProduct(item.id)}>
+                  <HomeArt item={item} theme={theme} />
+                  <span className="product-name">{lineTitle(item)}</span>
+                  <span className="product-flavor">{productSummary(item, t)}</span>
+                  <span className="product-price"><strong>{live ? euro(lineUnit(item.category, item.price, 1, item.brand)) : "—"}</strong></span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : null}
       </motion.div>
       ) : null}
     </motion.div>

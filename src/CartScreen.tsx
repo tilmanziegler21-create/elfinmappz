@@ -40,7 +40,7 @@ export function CartScreen({
   const positions = priced.bundles.length + lines.length;
   const units = priced.bundles.length + lines.reduce((sum, line) => sum + line.qty, 0);
   const stockUsed = physicalCart(cart);
-  const total = priced.requiresQuote ? t("product.qtyTalk") : euro(priced.total, money);
+  const total = priced.requiresQuote ? t("checkout.managerPrice") : euro(priced.total, money);
   const [undo, setUndo] = useState<{ lines: { key: string; qty: number }[] } | null>(null);
   const [revealEmpty, setRevealEmpty] = useState(positions === 0);
   const previousCount = useRef(positions);
@@ -218,12 +218,12 @@ export function CartScreen({
             <span>{t("cart.total")}</span>
             <Amount value={total} />
           </div>
-          <p className="cart-caption">{t(priced.requiresQuote ? "product.qtyInfo" : "cart.note")}</p>
+          <p className="cart-caption">{t(priced.requiresQuote ? "cart.managerNote" : "cart.note")}</p>
           <motion.button
             type="button"
             className="btn btn-primary"
             onClick={onContinue}
-            disabled={priced.requiresQuote}
+            disabled={false}
             whileTap={reduce ? undefined : { scale: 0.96 }}
             transition={tapSpring}
           >

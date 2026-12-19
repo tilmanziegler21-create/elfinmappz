@@ -7,6 +7,7 @@ export type ClubView = "club" | "gifts" | "perks" | "invite" | "history";
 export type ClubData = {
   code: string;
   points: number;
+  invitePoints?: number;
   spent: number;
   level: string;
   percent: number;
@@ -207,6 +208,8 @@ export function ClubMenu({
       ) : null}
 
       {hold ? <p className="club-hold" role="status">{hold}</p> : null}
+      <p className="club-note">Баллы за друзей: {club.invitePoints || 0}. Друг купил — 35 баллов. 70 баллов — одна жидкость.</p>
+      <p className="club-note">1 жидкость — 18 €, 2 — по 16 €, 3 — по 14 €. С 4 штук цена за штуку как за 3. От 5 жидкостей цену называет менеджер, заказ при этом оформляется.</p>
       <p className="club-note">{t("club.note")}</p>
     </div>
   );

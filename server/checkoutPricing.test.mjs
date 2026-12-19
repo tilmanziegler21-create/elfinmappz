@@ -17,8 +17,8 @@ test("price tiers, mixed SKU prices and rounding in cents", () => {
   const standard = { price: 18, category: "liquids" };
   const premium = { price: 20, category: "liquids1" };
   assert.deepEqual([1, 2, 3, 4].map((quantity) => price([{ ...standard, quantity }]).total), [18, 32, 42, 56]);
-  assert.equal(price([{ ...standard, quantity: 5 }]).total, 70);
-  assert.equal(price([{ ...standard, quantity: 6 }]).total, 84);
+  assert.equal(price([{ ...standard, quantity: 5 }]).pricePending, true);
+  assert.equal(price([{ ...standard, quantity: 6 }]).pricePending, true);
   assert.deepEqual([1, 2, 3, 4, 5, 6].map((quantity) => price([{ ...premium, quantity }]).total), [20, 36, 51, 68, 75, 90]);
   assert.equal(price([{ ...standard, quantity: 2 }, { ...premium, category: "liquids", brand: "PUFFY 7%", quantity: 3 }]).total, 83);
   assert.equal(price([{ ...premium, brand: "VOEX", quantity: 3 }]).total, 51);
@@ -99,7 +99,7 @@ test("Hamburg API ignores obsolete €45 tier, reserves a set with separate item
   assert.equal(Object.keys(db().orders).length, 0);
   assert.equal(db().reservations.length, 0);
   assert.equal((await create([{ ...liquid, quantity: 3 }], 42, "three")).data.totalAmount, 42);
-  assert.equal((await create([{ ...liquid, quantity: 5 }], 70, "quote")).data.totalAmount, 70);
+  assert.equal((await create([{ ...liquid, quantity: 5 }], null, "quote")).data.pricePending, true);
   assert.equal((await create([{ ...chaser, quantity: 5 }], 75, "premium")).data.totalAmount, 75);
 
   const first = await create([set, liquid], 43, "set-first");

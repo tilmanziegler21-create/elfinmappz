@@ -1,4 +1,5 @@
 import { liquidGroup, tierUnitAt, unitCents } from "../shopRules.js";
+import { campaignDiscount } from "./campaigns.js";
 export { shelfPrices } from "../shopRules.js";
 
 function splitRules(liquidPrices) {
@@ -80,11 +81,15 @@ export function evaluatePromo(promo, amount, promos) {
   return { valid: true, discount, code };
 }
 
-export function priceOrder(items, liquidPrices, promoCode, user, promos) {
+export function priceOrder(items, liquidPrices, promoCode, user, promos, campaigns = []) {
   const base = calculateOrderPricing(items, liquidPrices);
   if (!Number.isFinite(base.subtotal) || base.subtotal <= 0) return { ok: false, error: "INVALID_ORDER" };
   if (base.ambiguous) return { ok: false, error: "PRICE_RULES_AMBIGUOUS" };
-  let discount = base.discount;
+  const liquidCount = items.reduce((sum, item) => sum + (liquidGroup(item.category, item.brand) === "liquids" ? Number(item.quantity) : 0), 0);
+  if (liquidCount >= 5) {
+    return { ok: true, pricePending: true, subtotal: base.subtotal, discount: 0, total: 0, promo: "", usedDeferred: 0 };
+  }
+  let discount = base.discount + campaignDiscount(items, campaigns, liquidPrices);
   let amount = Math.max(0, base.subtotal - discount);
   const promo = evaluatePromo(promoCode, amount, promos);
   if (!promo.valid) return { ok: false, error: promo.message || "INVALID_PROMO" };

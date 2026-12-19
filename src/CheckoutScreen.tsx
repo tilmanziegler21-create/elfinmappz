@@ -9,7 +9,7 @@ import { priceCart, euro } from "./products";
 import { tapSpring } from "./motion";
 import { moneyLocale, useI18n } from "./i18n";
 
-type CreatedOrder = { orderId: string; displayNumber?: number | null; totalAmount: number };
+type CreatedOrder = { orderId: string; displayNumber?: number | null; totalAmount: number; pricePending?: boolean };
 type Meeting = { courierId: string; courierName: string; method: "courier" | "pickup"; date: string; time: string };
 type Attempt = { snapshot: string; key: string; created?: CreatedOrder; meeting?: Meeting };
 const ATTEMPT_KEY = "elfin-checkout-attempt";
@@ -59,6 +59,7 @@ export function CheckoutScreen({
   authPhase = "unauthenticated",
   payments = ["cash"],
   botUrl = null,
+  invitePoints = 0,
   couriers,
   ordersAvailable,
   deliveryDate,
@@ -77,6 +78,7 @@ export function CheckoutScreen({
   authPhase?: AuthPhase;
   payments?: string[];
   botUrl?: string | null;
+  invitePoints?: number;
   couriers: ApiCourier[];
   ordersAvailable: boolean;
   deliveryDate: string;
@@ -91,6 +93,10 @@ export function CheckoutScreen({
   const { t, lang } = useI18n();
   const money = moneyLocale(lang);
   const priced = priceCart(cart);
+  const [spendPoints, setSpendPoints] = useState(false);
+  const liquidLine = priced.lines.find((line) => line.bucket === "liquids");
+  const pointsOff = spendPoints && invitePoints >= 70 && liquidLine && !priced.requiresQuote ? liquidLine.unitPrice : 0;
+  const payable = Math.max(0, Math.round((priced.total - pointsOff) * 100) / 100);
   const lines = priced.lines;
   const positions = lines.length + priced.bundles.length;
   const toItem = (line: { variant: { id: string }; qty: number }) => ({ productId: line.variant.id, quantity: line.qty });
@@ -104,7 +110,7 @@ export function CheckoutScreen({
   const retryMeeting = (attempt.current?.snapshot === snapshot ? attempt.current : storedAttempts().find((item) => item.snapshot === snapshot))?.meeting;
   const submitting = useRef(false);
   const [quotedTotal, setQuotedTotal] = useState<{ snapshot: string; total: number } | null>(null);
-  const total = quotedTotal?.snapshot === snapshot ? quotedTotal.total : priced.total;
+  const total = quotedTotal?.snapshot === snapshot ? quotedTotal.total : payable;
   const [fulfillment, setFulfillment] = useState<"delivery" | "pickup">("delivery");
   const [courierId, setCourierId] = useState("");
   const courier = couriers.find((item) => item.courier_id === courierId) ?? null;
@@ -125,7 +131,7 @@ export function CheckoutScreen({
   const signedOut = !verified && (!token || authPhase === "expired" || authPhase === "error" || authFailed);
   const telegramGate = !(Boolean(user.tgId) && !signedOut);
   const slotsAvailable = couriers.some((item) => courierDays(item, deliveryDate).some((day) => day.slots.length > 0));
-  const checkoutBlocked = busy || telegramGate || (!retryMeeting && (!ordersAvailable || !slotsAvailable || priced.requiresQuote));
+  const checkoutBlocked = busy || telegramGate || (!retryMeeting && (!ordersAvailable || !slotsAvailable));
 
   function setTime(next: string) {
     setSelection({ date: selection.date, time: next });
@@ -179,10 +185,6 @@ export function CheckoutScreen({
       setError(t("checkout.ordersUnavailable"));
       return;
     }
-    if (!retryMeeting && priced.requiresQuote) {
-      setError(t("product.qtyInfo"));
-      return;
-    }
     if (!payments.includes(payment)) {
       reportCheckout("PAYMENT_UNAVAILABLE");
       setError(t("checkout.badPay"));
@@ -232,14 +234,15 @@ export function CheckoutScreen({
           body: {
             city,
             promoCode: "",
-            expectedTotal: total,
+            expectedTotal: priced.requiresQuote ? null : total,
+            spendPoints: pointsOff > 0,
             items,
           },
         }));
-        if (!created.orderId || !Number.isFinite(created.totalAmount)) throw new Error("INVALID_ORDER_RESPONSE");
+        if (!created.orderId || (!created.pricePending && !Number.isFinite(created.totalAmount))) throw new Error("INVALID_ORDER_RESPONSE");
         current.created = created;
         placed = created;
-        if (Math.round(created.totalAmount * 100) !== Math.round(total * 100)) {
+        if (!created.pricePending && Math.round(created.totalAmount * 100) !== Math.round(total * 100)) {
           throw new ApiError("PRICE_CHANGED", { totalAmount: created.totalAmount });
         }
       }
@@ -448,13 +451,19 @@ export function CheckoutScreen({
           <button type="button" className="pay-tile" disabled title={t("checkout.otherTitle")}>{t("checkout.other")}</button>
         </div>
         <p className="cart-caption">{t("checkout.cashOnly")}</p>
+        {invitePoints >= 70 && liquidLine && !priced.requiresQuote ? (
+          <label className="checkout-note">
+            <input type="checkbox" checked={spendPoints} onChange={(event) => setSpendPoints(event.target.checked)} />
+            Списать 70 баллов за одну жидкость
+          </label>
+        ) : null}
         <div className="order-sum">
           <span>{t("checkout.goods")}</span>
-          <strong>{priced.requiresQuote ? t("product.qtyTalk") : euro(priced.total, money)}</strong>
+          <strong>{priced.requiresQuote ? t("checkout.managerPrice") : euro(priced.total, money)}</strong>
           <span>{t("checkout.fulfillment")}</span>
           <strong>{fulfillment === "pickup" ? t("checkout.pickup") : t("checkout.delivery")}</strong>
           <span className="is-total">{t("cart.total")}</span>
-          <strong className="is-total">{priced.requiresQuote ? t("product.qtyTalk") : euro(total, money)}</strong>
+          <strong className="is-total">{priced.requiresQuote ? t("checkout.managerPrice") : euro(total, money)}</strong>
         </div>
         <motion.button
           type="button"

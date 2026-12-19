@@ -98,6 +98,7 @@ export function clubSnapshot(user, users, orders, rules) {
   return {
     code: codeFor(id),
     points: money(user?.bonus_balance),
+    invitePoints: Number(user?.points || 0),
     spent,
     level: level.id,
     percent: level.percent,

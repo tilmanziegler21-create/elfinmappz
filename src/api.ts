@@ -41,6 +41,7 @@ export type ApiOrder = {
   displayNumber?: number | null;
   status: string;
   totalAmount: number;
+  pricePending?: boolean;
   finalAmount: number | null;
   deliveryMethod: string;
   time: string;

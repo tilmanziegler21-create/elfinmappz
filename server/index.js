@@ -7,6 +7,8 @@ import jwt from "jsonwebtoken";
 import { loyaltyForDelivered } from "./loyalty.js";
 import { cashPaidAmount, clubSnapshot, codeFor, isNewReferralCustomer, tgIdFromCode } from "./club.js";
 import { priceOrder, shelfPrices } from "./pricing.js";
+import { liquidGroup, tierUnitAt } from "../shopRules.js";
+import { activeCampaigns } from "./campaigns.js";
 import { orderLines } from "./orderLines.js";
 import {
   activeReservations,
@@ -594,6 +596,7 @@ function customerOrder(order) {
     displayNumber: Number.isInteger(display) && display >= 1001 ? display : null,
     status: normalizeStatus(order.status),
     totalAmount: order.total_amount,
+    pricePending: Boolean(order.price_pending),
     finalAmount: order.final_amount ?? null,
     deliveryMethod: order.delivery_method || "",
     time: order.delivery_time || "",
@@ -799,6 +802,15 @@ function reverseBonuses(order) {
     if (referral.first && user) user.first_paid_order_at = "";
   }
   order.bonus_reversed = true;
+}
+
+function awardReferralPoints(order) {
+  if (order.referral_points_awarded) return;
+  const buyer = own(db().users, order.user_id);
+  const referrer = buyer ? own(db().users, buyer.referred_by) : null;
+  if (!buyer || !referrer || buyer.tg_id === referrer.tg_id) return;
+  referrer.points = Number(referrer.points || 0) + 35;
+  order.referral_points_awarded = true;
 }
 
 function settleCashBonuses(order) {
@@ -1289,9 +1301,18 @@ async function createBuffer(req, res, { city, items, promo, setOffer, key, finge
   }
   const { normalized, claimed } = result;
   const tiers = req.orderCatalog.source === "sheets" ? shelfPrices : null;
-  const quote = () => priceOrder(normalized, tiers, promo, req.user, db().promos);
+  const quote = () => {
+    const priced = priceOrder(normalized, tiers, promo, req.user, db().promos, db().campaigns);
+    if (!priced.ok || priced.pricePending || !req.body?.spendPoints || Number(req.user.points || 0) < 70) return priced;
+    const liquid = normalized.find((item) => liquidGroup(item.category, item.brand) === "liquids");
+    if (!liquid) return priced;
+    const count = normalized.reduce((sum, item) => sum + (liquidGroup(item.category, item.brand) === "liquids" ? Number(item.quantity) : 0), 0);
+    const unit = tierUnitAt(shelfPrices.liquids, count) || Number(liquid.price) || 0;
+    if (unit <= 0 || priced.total < unit) return priced;
+    return { ...priced, total: Math.round((priced.total - unit) * 100) / 100, pointsSpent: 70 };
+  };
   const expected = req.body?.expectedTotal;
-  const agrees = (priced) => expected === undefined || (typeof expected === "number" && Math.round(expected * 100) === Math.round(priced.total * 100));
+  const agrees = (priced) => priced.pricePending || expected === undefined || expected === null || (typeof expected === "number" && Math.round(expected * 100) === Math.round(priced.total * 100));
   const rejectPrice = (priced) => {
     mark(req, "ORDER_VALIDATED", priceFailureCode(priced.error));
     return res.status(400).json({ error: priced.error });
@@ -1318,6 +1339,7 @@ async function createBuffer(req, res, { city, items, promo, setOffer, key, finge
   if (!agrees(priced)) return changedPrice(priced);
   mark(req, "ORDER_VALIDATED", "ok");
   if (priced.usedDeferred > 0) req.user.deferred_discount = 0;
+  if (priced.pointsSpent) req.user.points = Number(req.user.points || 0) - priced.pointsSpent;
   const orderId = `ORD-${crypto.randomUUID().toUpperCase()}`;
   const order = {
     id: orderId,
@@ -1327,7 +1349,8 @@ async function createBuffer(req, res, { city, items, promo, setOffer, key, finge
     city,
     checkout_source: req.orderCatalog.source,
     status: "buffer",
-    total_amount: priced.total,
+    total_amount: priced.pricePending ? 0 : priced.total,
+    price_pending: Boolean(priced.pricePending),
     subtotal_amount: priced.subtotal,
     discount_amount: priced.discount,
     promo_code: priced.promo,
@@ -1363,7 +1386,7 @@ async function createBuffer(req, res, { city, items, promo, setOffer, key, finge
     order_id: orderId,
     user_id: req.user.tg_id,
     status: "buffer",
-    total_amount: priced.total,
+    total_amount: priced.pricePending ? 0 : priced.total,
     subtotal_amount: priced.subtotal,
     discount_amount: priced.discount,
     promo_code: priced.promo,
@@ -1377,7 +1400,8 @@ async function createBuffer(req, res, { city, items, promo, setOffer, key, finge
     orderId,
     displayNumber,
     orderText: `Новый заказ ${orderNumber(order)}\nСумма: ${priced.total}\nТовары: ${normalized.length} позиций`,
-    totalAmount: priced.total,
+    totalAmount: priced.pricePending ? 0 : priced.total,
+    pricePending: Boolean(priced.pricePending),
     discountAmount: priced.discount,
     status: "buffer",
     expiresAt: order.expires_at,
@@ -1490,7 +1514,7 @@ async function applyEdit(req, order, items) {
   if (result.error) return { status: result.status, payload: { error: result.error } };
   const { normalized } = result;
   const tiers = catalog.source === "sheets" ? shelfPrices : null;
-  const priced = priceOrder(normalized, tiers, order.promo_code || "", { deferred_discount: 0 }, db().promos);
+  const priced = priceOrder(normalized, tiers, order.promo_code || "", { deferred_discount: 0 }, db().promos, db().campaigns);
   if (!priced.ok) return { status: 400, payload: { error: priced.error } };
   const expected = req.body?.expectedTotal;
   if (expected !== undefined && !(typeof expected === "number" && Math.round(expected * 100) === Math.round(priced.total * 100))) {
@@ -1638,6 +1662,7 @@ app.post("/api/order/payment", refuseEphemeralOrders, requireAuth, (req, res) =>
   const paymentKey = `${req.user.tg_id}:${orderId}`;
   const cached = own(db().paymentIdempotency, paymentKey);
   if (cached && cached.expiresAt > Date.now()) return res.json(cached.payload);
+  if (order.price_pending) return res.status(409).json({ error: "PRICE_PENDING" });
   if (!String(order.delivery_method || "").trim()) return res.status(400).json({ error: "Order must be confirmed before payment" });
   const method = String(req.body?.paymentMethod || "").trim();
   if (method !== "cash" && method !== "card") return res.status(400).json({ error: "Payment method is required" });
@@ -1748,6 +1773,7 @@ async function applyCourierStatus(user, orderId, next, reason) {
     if (status === "delivered") {
       if (!order.cash_at) order.cash_confirmed = false;
       order.delivered_at = order.cash_at || new Date().toISOString();
+      awardReferralPoints(order);
     }
     order.status = status;
     upsertOrderRow({
@@ -1824,6 +1850,36 @@ app.post("/api/courier/orders/status", requireAuth, async (req, res) => {
   res.json(payload);
 });
 
+app.get("/api/campaigns", (_req, res) => {
+  res.json({ campaigns: activeCampaigns(db().campaigns) });
+});
+
+app.get("/api/admin/campaigns", requireAuth, (req, res) => {
+  if (req.user.status !== "admin") return res.status(403).json({ error: "Forbidden" });
+  res.json({ campaigns: db().campaigns || [] });
+});
+
+app.post("/api/admin/campaigns", requireAuth, (req, res) => {
+  if (req.user.status !== "admin") return res.status(403).json({ error: "Forbidden" });
+  const kind = req.body?.kind === "bogo" ? "bogo" : "percent";
+  const campaign = {
+    id: `cmp-${Date.now()}`,
+    title: String(req.body?.title || "").trim().slice(0, 80),
+    kind,
+    percent: kind === "percent" ? Number(req.body?.percent || 0) : 0,
+    brand: String(req.body?.brand || "").trim(),
+    sku: String(req.body?.sku || "").trim(),
+    startsAt: String(req.body?.startsAt || ""),
+    endsAt: String(req.body?.endsAt || ""),
+    active: req.body?.active !== false,
+  };
+  if (!campaign.title || (!campaign.brand && !campaign.sku)) return res.status(400).json({ error: "Укажите название и бренд или артикул" });
+  if (!Array.isArray(db().campaigns)) db().campaigns = [];
+  db().campaigns.push(campaign);
+  persist();
+  res.json({ campaign });
+});
+
 app.get("/api/admin/orders", requireAuth, (req, res) => {
   if (req.user.status !== "admin") return res.status(403).json({ error: "Forbidden" });
   const city = cityOf(req.query.city || CITY);
@@ -1833,6 +1889,19 @@ app.get("/api/admin/orders", requireAuth, (req, res) => {
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
     .map(customerOrder);
   res.json({ orders });
+});
+
+app.post("/api/admin/orders/price", requireAuth, (req, res) => {
+  if (req.user.status !== "admin") return res.status(403).json({ error: "Forbidden" });
+  const order = own(db().orders, req.body?.orderId);
+  const amount = Number(req.body?.totalAmount);
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  if (!order.price_pending) return res.status(409).json({ error: "PRICE_ALREADY_SET" });
+  if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: "Invalid price" });
+  order.total_amount = Math.round(amount * 100) / 100;
+  order.price_pending = false;
+  persist();
+  res.json({ success: true, totalAmount: order.total_amount });
 });
 
 app.post("/api/admin/orders/status", requireAuth, async (req, res) => {
@@ -1859,6 +1928,7 @@ app.post("/api/admin/orders/status", requireAuth, async (req, res) => {
   if (next === "delivered") {
     if (!order.cash_at) order.cash_confirmed = false;
     order.delivered_at = new Date().toISOString();
+    awardReferralPoints(order);
   }
   upsertOrderRow({ order_id: order.id, status: next, courier_id: previousCourier, delivered_at: order.delivered_at || "", cancelled_at: order.cancelled_at || "" });
   res.json({ ok: true, status: next, courier_id: order.courier_id });
