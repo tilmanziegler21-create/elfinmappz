@@ -1,5 +1,3 @@
-import { liquidGroup } from "./shopRules.js";
-
 function isDisposableCategory(category) {
   const value = String(category || "").trim().toLowerCase();
   return value === "electronics" || value === "device" || value === "devices";
@@ -37,10 +35,21 @@ export function isChaserPuffy(brand) {
   return /^(CHASER|PUFFY)(?:[\s-]|$)/i.test(String(brand || "").trim());
 }
 
+export function saleCategory(category) {
+  return String(category || "").trim().toLowerCase();
+}
+
+export function isSaleLiquid(item) {
+  return saleCategory(item?.category) === "liquids";
+}
+
+export function isLiquids1(item) {
+  return saleCategory(item?.category) === "liquids1";
+}
+
 export function saleGiftGroup(item) {
   if (!item || item.setOffer || item.category === "sets") return null;
-  if (isChaserPuffy(item.brand)) return null;
-  if (liquidGroup(item.category, item.brand) === "liquids") return "liquids";
+  if (isSaleLiquid(item)) return "liquids";
   if (isDisposableCategory(String(item.category || ""))) return "disposables";
   return null;
 }
@@ -57,8 +66,8 @@ export function saleUnitPrice(item) {
     const id = String(item.setOffer || "").replace(/^SET-/, "");
     return SALE_SET_PRICES[id] ?? (Number(item.price) || 0);
   }
-  if (isChaserPuffy(item.brand)) return SALE_CHASER_UNIT;
-  if (liquidGroup(item.category, item.brand) === "liquids") return SALE_LIQUID_UNIT;
+  if (isLiquids1(item)) return SALE_CHASER_UNIT;
+  if (isSaleLiquid(item)) return SALE_LIQUID_UNIT;
   return Number(item.price) || 0;
 }
 

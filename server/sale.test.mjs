@@ -21,9 +21,26 @@ test("sale prices two liquids and a gift at 36", () => {
   assert.equal(priced.total, 36);
 });
 
-test("three chaser bottles cost 45 during the sale", () => {
-  const priced = priceOrder([{ category: "liquids1", brand: "CHASER", price: 20, quantity: 3 }], null, "", {}, [], [], true);
+test("three liquids1 bottles cost 45 during the sale", () => {
+  const priced = priceOrder([{ category: "liquids1", brand: "PUFFY LIQUID 7%", price: 20, quantity: 3 }], null, "", {}, [], [], true);
   assert.equal(priced.total, 45);
+});
+
+test("puffy 5 percent stays in the liquids gift deal", () => {
+  const items = [
+    { category: "liquids", brand: "PUFFY LIQUID 5%", price: 18, quantity: 2 },
+    { category: "liquids", brand: "PUFFY LIQUID 5%", price: 18, quantity: 1, gift: true },
+  ];
+  assert.equal(validateSaleGifts(items).ok, true);
+  assert.equal(priceOrder(items, null, "", {}, [], [], true).total, 36);
+});
+
+test("liquids1 cannot be taken as a gift", () => {
+  const check = validateSaleGifts([
+    { category: "liquids1", brand: "CHASER LUX 50MG", price: 20, quantity: 2 },
+    { category: "liquids1", brand: "CHASER LUX 50MG", price: 20, quantity: 1, gift: true },
+  ]);
+  assert.equal(check.ok, false);
 });
 
 test("a gift without two paid liquids is rejected", () => {

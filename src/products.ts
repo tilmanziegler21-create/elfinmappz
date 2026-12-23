@@ -1,5 +1,5 @@
 import { liquidGroup, matchingSet, shelfPrices, tierUnitAt, unitCents } from "../shopRules.js";
-import { chaserTrioDiscount, isChaserPuffy, saleActive, saleGiftGroup, saleUnitPrice } from "../saleRules.js";
+import { chaserTrioDiscount, isLiquids1, saleActive, saleGiftGroup, saleUnitPrice } from "../saleRules.js";
 import { migrateLegacyBundle, physicalCart, readBundleKey } from "./setBundle";
 
 export type Availability = "in" | "low" | "out";
@@ -214,7 +214,7 @@ export function priceCart(cart: Record<string, number>) {
       ? saleUnitPrice({ category: line.category, brand: line.product.brand, price: line.variant.price })
       : lineUnit(line.category, line.variant.price, bucket ? counts[bucket] : 0, line.product.brand);
     const off = sale || line.gift ? 0 : campaignOff({ product: line.product, qty: line.qty, unitPrice });
-    if (sale && !line.gift && isChaserPuffy(line.product.brand)) chaserQty += line.qty;
+    if (sale && !line.gift && isLiquids1(line.product)) chaserQty += line.qty;
     cents += Math.round(unitPrice * 100) * line.qty - Math.round(off * 100);
     return { ...line, bucket, unitPrice, total: (Math.round(unitPrice * 100) * line.qty - Math.round(off * 100)) / 100 };
   });
@@ -227,7 +227,7 @@ export function priceCart(cart: Record<string, number>) {
     let left = Math.round(chaserTrioDiscount(chaserQty) * 100);
     cents -= left;
     for (const line of lines) {
-      if (!left || line.gift || !isChaserPuffy(line.product.brand)) continue;
+      if (!left || line.gift || !isLiquids1(line.product)) continue;
       const cut = Math.min(left, Math.round(line.total * 100));
       line.total = (Math.round(line.total * 100) - cut) / 100;
       left -= cut;

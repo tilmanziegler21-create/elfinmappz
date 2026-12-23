@@ -1,6 +1,6 @@
 import { liquidGroup, tierUnitAt, unitCents } from "../shopRules.js";
 import { campaignDiscount } from "./campaigns.js";
-import { chaserTrioDiscount, isChaserPuffy, saleUnitPrice } from "../saleRules.js";
+import { chaserTrioDiscount, isLiquids1, saleUnitPrice } from "../saleRules.js";
 export { shelfPrices } from "../shopRules.js";
 
 function splitRules(liquidPrices) {
@@ -66,7 +66,7 @@ function priceSaleOrder(items, promoCode) {
     const qty = Number(item.quantity) || 0;
     const unit = saleUnitPrice(item);
     subtotal += unit * qty;
-    if (!item.gift && isChaserPuffy(item.brand)) chaserQty += qty;
+    if (!item.gift && isLiquids1(item)) chaserQty += qty;
   }
   const discount = chaserTrioDiscount(chaserQty);
   const total = Math.round((subtotal - discount) * 100) / 100;

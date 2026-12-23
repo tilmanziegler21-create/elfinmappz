@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { lineTitle } from "./catalogLine";
 import { isDisposableCategory } from "./categoryRules";
 import { euro, giftKey, lineKey, priceCart, type Product, type Variant } from "./products";
-import { giftsAllowed, isChaserPuffy, saleGiftGroup, saleUnitPrice } from "../saleRules.js";
+import { giftsAllowed, isLiquids1, saleGiftGroup, saleUnitPrice } from "../saleRules.js";
 import { SetBuilder } from "./SetBuilder";
 import { physicalCart } from "./setBundle";
 import { mediaByBrand, mediaBySku } from "./productMedia";
@@ -84,7 +84,7 @@ export function SaleScreen({
 
   const liquids = products.filter((item) => saleGiftGroup({ category: item.category, brand: item.brand }) === "liquids");
   const disposables = products.filter((item) => isDisposableCategory(item.category));
-  const chaser = products.filter((item) => isChaserPuffy(item.brand));
+  const chaser = products.filter((item) => isLiquids1(item));
   const pods = products.filter((item) => ["pod", "pods"].includes(item.category.trim().toLowerCase()));
   const cartridges = products.filter((item) => ["cartridge", "cartridges"].includes(item.category.trim().toLowerCase()));
   const setLiquids = products.filter((item) => ["liquids", "liquids1"].includes(item.category.trim().toLowerCase()));
