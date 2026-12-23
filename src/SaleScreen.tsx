@@ -184,10 +184,12 @@ export function SaleScreen({
             ))}
           </>
         )}
-        <div className="sale-foot">
-          <p><span>Наборы в корзине</span><strong>{euro(setSum)}</strong></p>
-          <button type="button" className="btn btn-primary" onClick={onCart}>В корзину →</button>
-        </div>
+        {setOffer ? null : (
+          <div className="sale-foot">
+            <p><span>Наборы в корзине</span><strong>{euro(setSum)}</strong></p>
+            <button type="button" className="btn btn-primary" onClick={onCart}>В корзину →</button>
+          </div>
+        )}
       </div>
     );
   }

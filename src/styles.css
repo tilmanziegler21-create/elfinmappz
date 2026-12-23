@@ -1135,7 +1135,7 @@ a.btn {
   margin-top: 12px;
 }
 
-.sale-page { display: grid; gap: 10px; padding: 4px 0 120px; }
+.sale-page { display: grid; gap: 10px; padding: 4px 0 168px; }
 .sale-head { display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; }
 .sale-head h2 { margin: 0; text-align: center; font-size: 18px; }
 .sale-head button { border: 0; background: transparent; color: var(--ink); font-size: 28px; }
@@ -1198,12 +1198,24 @@ a.btn {
 .cart-item.is-gift .cart-meta { color: #159a4a; }
 .sale-plus { position: absolute; right: 10px; bottom: 10px; width: 32px; height: 32px; border: 0; }
 .sale-foot {
-  position: sticky;
-  bottom: 72px;
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + var(--tg-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + var(--tg-content-safe-area-inset-bottom, 0px));
+  z-index: 6;
   display: grid;
   gap: 8px;
-  padding: 10px 0;
+  width: min(calc(100vw - 24px), 406px);
+  padding: 10px 0 0;
   background: var(--snow);
+  transform: translateX(-50%);
+}
+.sale-gift-open .btn-primary {
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + var(--tg-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + var(--tg-content-safe-area-inset-bottom, 0px));
+  z-index: 6;
+  width: min(calc(100vw - 24px), 406px);
+  transform: translateX(-50%);
 }
 .sale-sets-hero strong { font-size: 28px; color: var(--blue); }
 .sale-avail { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--frost); color: var(--blue); font-weight: 700; }
@@ -1234,6 +1246,12 @@ a.btn {
   color: var(--ink);
   text-align: left;
   font-weight: 700;
+}
+.stage:has(.set-dock) .cart-hint {
+  bottom: calc(220px + var(--tg-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + var(--tg-content-safe-area-inset-bottom, 0px));
+}
+.stage:has(.sale-foot) .cart-hint {
+  bottom: calc(188px + var(--tg-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + var(--tg-content-safe-area-inset-bottom, 0px));
 }
 
 .home-slide img,
@@ -2983,15 +3001,18 @@ a.btn {
 }
 
 .set-dock {
-  position: sticky;
-  bottom: 0;
-  z-index: 4;
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + var(--tg-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + var(--tg-content-safe-area-inset-bottom, 0px));
+  z-index: 6;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 0 -20px;
-  padding: 10px 20px calc(12px + var(--tg-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  width: min(100vw, 430px);
+  margin: 0;
+  padding: 10px 20px 12px;
   background: linear-gradient(180deg, transparent, var(--snow) 22% 42%, var(--snow));
+  transform: translateX(-50%);
 }
 
 .set-count {
