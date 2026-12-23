@@ -13,11 +13,12 @@ export function AdminScreen({ token, city }: { token: string; city: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [saleOn, setSaleOn] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
 
   function load() {
     return api<{ orders: ApiOrder[] }>(`/api/admin/orders?city=${encodeURIComponent(city)}`, { token })
       .then((data) => setOrders(data.orders))
-      .catch((reason: Error) => setError(reason.message));
+      .catch((reason: Error) => setError(reason.message === "Forbidden" ? "Нет прав администратора" : reason.message));
   }
 
   useEffect(() => {
@@ -31,7 +32,7 @@ export function AdminScreen({ token, city }: { token: string; city: string }) {
         if (alive) setOrders(data.orders);
       })
       .catch((reason: Error) => {
-        if (alive) setError(reason.message);
+        if (alive) setError(reason.message === "Forbidden" ? "Нет прав администратора" : reason.message);
       });
     return () => {
       alive = false;
@@ -46,7 +47,7 @@ export function AdminScreen({ token, city }: { token: string; city: string }) {
       await api("/api/admin/orders/status", { method: "POST", token, body: { city, orderId, status } });
       await load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Ошибка запроса");
+      setError(reason instanceof Error ? (reason.message === "Forbidden" ? "Нет прав администратора" : reason.message) : "Ошибка запроса");
     } finally {
       setBusyId(null);
     }
@@ -57,11 +58,13 @@ export function AdminScreen({ token, city }: { token: string; city: string }) {
       <form className="order-card" onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
-        void api("/api/admin/sale", {
+        setError(null);
+        setNote(null);
+        void api<{ active?: boolean }>("/api/admin/sale", {
           method: "POST",
           token,
           body: { enabled: saleOn, startsAt: data.get("startsAt"), endsAt: data.get("endsAt") },
-        }).catch((reason: Error) => setError(reason.message));
+        }).then((saved) => setNote(saved.active ? "Распродажа включена" : "Распродажа сохранена")).catch((reason: Error) => setError(reason.message === "Forbidden" ? "Нет прав администратора" : reason.message));
       }}>
         <h2>Распродажа</h2>
         <label><input type="checkbox" checked={saleOn} onChange={(event) => setSaleOn(event.target.checked)} /> Режим распродажи</label>
@@ -84,7 +87,10 @@ export function AdminScreen({ token, city }: { token: string; city: string }) {
             endsAt: data.get("endsAt"),
             active: true,
           },
-        }).then(() => event.currentTarget.reset()).catch((reason: Error) => setError(reason.message));
+        }).then(() => {
+          event.currentTarget.reset();
+          setNote("Акция сохранена");
+        }).catch((reason: Error) => setError(reason.message === "Forbidden" ? "Нет прав администратора" : reason.message));
       }}>
         <h2>Акция</h2>
         <input name="title" placeholder="Название" required />
@@ -99,6 +105,7 @@ export function AdminScreen({ token, city }: { token: string; city: string }) {
         <button type="submit" className="btn btn-primary">Сохранить акцию</button>
       </form>
       {error ? <p className="checkout-error" role="alert">{error}</p> : null}
+      {note ? <p className="cart-caption" role="status">{note}</p> : null}
       {orders.length === 0 ? <p className="empty-text">Заказов нет.</p> : null}
       {orders.map((order) => {
         const step = nextStep[order.status];
@@ -115,7 +122,7 @@ export function AdminScreen({ token, city }: { token: string; city: string }) {
               <form className="choice-row" onSubmit={(event) => {
                 event.preventDefault();
                 const value = Number(new FormData(event.currentTarget).get("price"));
-                void api("/api/admin/orders/price", { method: "POST", token, body: { orderId: order.orderId, totalAmount: value } }).then(load).catch((reason: Error) => setError(reason.message));
+                void api("/api/admin/orders/price", { method: "POST", token, body: { orderId: order.orderId, totalAmount: value } }).then(load).catch((reason: Error) => setError(reason.message === "Forbidden" ? "Нет прав администратора" : reason.message));
               }}>
                 <input name="price" type="number" min="0.01" step="0.01" placeholder="Цена от менеджера" required />
                 <button type="submit" className="btn btn-primary choice-btn">Сохранить цену</button>

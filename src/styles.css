@@ -5176,6 +5176,20 @@ a.btn {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 16px;
+}
+
+.order-card input,
+.order-card select {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 0 12px;
 }
 
 .order-card h2,

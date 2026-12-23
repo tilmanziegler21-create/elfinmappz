@@ -331,7 +331,9 @@ function requireAuth(req, res, next) {
       logAuth(req, "USER_NOT_FOUND");
       return res.status(401).json({ error: "User not found" });
     }
-    req.user = user;
+    const before = user.status;
+    req.user = syncRole(user);
+    if (req.user.status !== before) persist();
     logAuth(req, "ok");
     next();
   } catch {
