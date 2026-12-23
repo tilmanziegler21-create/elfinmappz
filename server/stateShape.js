@@ -307,6 +307,8 @@ export function mergeSnapshots(remote, local) {
     notices: mergeRows(left.state.notices, right.state.notices, (row) => String(row.id || "")),
     stockMoves: mergeRows(left.state.stockMoves, right.state.stockMoves, (row) => String(row.id || ""), mergeMove),
     tickets: mergeRows(left.state.tickets, right.state.tickets, (row) => String(row.id || "")),
+    campaigns: Array.isArray(right.state.campaigns) ? right.state.campaigns : (left.state.campaigns || []),
+    sale: right.state.sale || left.state.sale || { enabled: false, startsAt: "", endsAt: "" },
     schemaVersion: STATE_SCHEMA,
   };
   const sheet = {

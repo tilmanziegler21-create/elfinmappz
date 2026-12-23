@@ -1,0 +1,14 @@
+export const SALE_LIQUID_UNIT: number;
+export const SALE_CHASER_UNIT: number;
+export const SALE_CHASER_TRIO: number;
+export const SALE_SET_PRICES: Record<string, number>;
+export function setSaleActive(on: boolean): void;
+export function saleActive(): boolean;
+export function saleState(raw: unknown, now?: number): { enabled: boolean; startsAt: string; endsAt: string; active: boolean };
+export function isChaserPuffy(brand?: string): boolean;
+export function saleGiftGroup(item: { category?: string; brand?: string; setOffer?: string }): "liquids" | "disposables" | null;
+export function saleSetPrice(offer: { id: string; price: number }): number;
+export function saleUnitPrice(item: { category?: string; brand?: string; price?: number; gift?: boolean; setOffer?: string }): number;
+export function chaserTrioDiscount(quantity: number): number;
+export function validateSaleGifts(items: { gift?: boolean; quantity?: number; price?: number; category?: string; brand?: string; setOffer?: string }[]): { ok: boolean; error?: string };
+export function giftsAllowed(paidQty: number): number;

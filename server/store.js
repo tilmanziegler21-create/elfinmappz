@@ -24,6 +24,7 @@ function emptyState() {
     reservations: [],
     promos: [],
     campaigns: [],
+    sale: { enabled: false, startsAt: "", endsAt: "" },
     orderIdempotency: {},
     paymentIdempotency: {},
     notices: [],
@@ -104,6 +105,8 @@ const sheet = loaded.sheet;
 function ensureShape() {
   const report = normalizeSnapshot(state, sheet);
   if (!Object.keys(state.users).length) state.users = seedUsers();
+  if (!state.sale || typeof state.sale !== "object") state.sale = { enabled: false, startsAt: "", endsAt: "" };
+  if (!Array.isArray(state.campaigns)) state.campaigns = [];
   if (!sheet.products.length) {
     const seed = seedSheet();
     sheet.products = seed.products;

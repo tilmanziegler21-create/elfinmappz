@@ -1,7 +1,8 @@
 import { matchingSet } from "../shopRules.js";
+import { SALE_SET_PRICES } from "../saleRules.js";
 import { formatLine } from "./lineLabel.js";
 
-export function setOrderLine(offerId, items) {
+export function setOrderLine(offerId, items, saleOn = false) {
   const offer = matchingSet(String(offerId || ""), items.map((item) => ({
     category: item.category,
     qty: item.quantity,
@@ -15,7 +16,7 @@ export function setOrderLine(offerId, items) {
     brand: "",
     category: "sets",
     quantity: 1,
-    price: offer.price,
+    price: saleOn ? (SALE_SET_PRICES[offer.id] ?? offer.price) : offer.price,
     components: items.map((item) => ({ sku: item.productId, qty: item.quantity, name: item.name, brand: item.brand, variant: item.variant })),
   };
 }

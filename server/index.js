@@ -9,6 +9,7 @@ import { cashPaidAmount, clubSnapshot, codeFor, isNewReferralCustomer, tgIdFromC
 import { priceOrder, shelfPrices } from "./pricing.js";
 import { liquidGroup, tierUnitAt } from "../shopRules.js";
 import { activeCampaigns } from "./campaigns.js";
+import { saleState, validateSaleGifts } from "../saleRules.js";
 import { orderLines } from "./orderLines.js";
 import {
   activeReservations,
@@ -1292,17 +1293,31 @@ app.post("/api/order/create", beginOrderTrace, refuseEphemeralOrders, requireAut
 
 async function createBuffer(req, res, { city, items, promo, setOffer, key, fingerprint }) {
   const stockRows = req.orderCatalog.products;
+  const sale = saleState(db().sale);
   const result = orderLines(items, setOffer, stockRows, (sku) => partFree(stockRows, sku), {
     fixtureVariants: req.orderCatalog.source === "fixtures",
+    saleOn: sale.active,
   });
   if (result.error) {
     mark(req, "ORDER_VALIDATED", result.error);
     return res.status(result.status).json({ error: result.error });
   }
   const { normalized, claimed } = result;
+  if (normalized.some((item) => item.gift) && !sale.active) {
+    mark(req, "ORDER_VALIDATED", "GIFT_UNAVAILABLE");
+    return res.status(400).json({ error: "GIFT_UNAVAILABLE" });
+  }
+  if (sale.active) {
+    const gifts = validateSaleGifts(normalized);
+    if (!gifts.ok) {
+      mark(req, "ORDER_VALIDATED", gifts.error);
+      return res.status(400).json({ error: gifts.error });
+    }
+    for (const item of normalized) if (item.gift) item.price = 0;
+  }
   const tiers = req.orderCatalog.source === "sheets" ? shelfPrices : null;
   const quote = () => {
-    const priced = priceOrder(normalized, tiers, promo, req.user, db().promos, db().campaigns);
+    const priced = priceOrder(normalized, tiers, promo, req.user, db().promos, db().campaigns, sale.active);
     if (!priced.ok || priced.pricePending || !req.body?.spendPoints || Number(req.user.points || 0) < 70) return priced;
     const liquid = normalized.find((item) => liquidGroup(item.category, item.brand) === "liquids");
     if (!liquid) return priced;
@@ -1508,13 +1523,20 @@ async function applyEdit(req, order, items) {
   const rows = catalog.source === "fixtures"
     ? catalog.products.map((row) => (oldTotals.has(row.sku) ? { ...row, active: true } : row))
     : catalog.products;
+  const sale = saleState(db().sale);
   const result = orderLines(items, "", rows, (sku) => partFree(catalog.products, sku, order.id) + (oldTotals.get(sku) || 0), {
     fixtureVariants: catalog.source === "fixtures",
+    saleOn: sale.active,
   });
   if (result.error) return { status: result.status, payload: { error: result.error } };
   const { normalized } = result;
   const tiers = catalog.source === "sheets" ? shelfPrices : null;
-  const priced = priceOrder(normalized, tiers, order.promo_code || "", { deferred_discount: 0 }, db().promos, db().campaigns);
+  if (sale.active) {
+    const gifts = validateSaleGifts(normalized);
+    if (!gifts.ok) return { status: 400, payload: { error: gifts.error } };
+    for (const item of normalized) if (item.gift) item.price = 0;
+  }
+  const priced = priceOrder(normalized, tiers, order.promo_code || "", { deferred_discount: 0 }, db().promos, db().campaigns, sale.active);
   if (!priced.ok) return { status: 400, payload: { error: priced.error } };
   const expected = req.body?.expectedTotal;
   if (expected !== undefined && !(typeof expected === "number" && Math.round(expected * 100) === Math.round(priced.total * 100))) {
@@ -1848,6 +1870,21 @@ app.post("/api/courier/orders/status", requireAuth, async (req, res) => {
     return res.status(500).json({ error: "Order was not saved" });
   }
   res.json(payload);
+});
+
+app.get("/api/sale", (_req, res) => {
+  res.json(saleState(db().sale));
+});
+
+app.post("/api/admin/sale", requireAuth, (req, res) => {
+  if (req.user.status !== "admin") return res.status(403).json({ error: "Forbidden" });
+  db().sale = {
+    enabled: Boolean(req.body?.enabled),
+    startsAt: String(req.body?.startsAt || ""),
+    endsAt: String(req.body?.endsAt || ""),
+  };
+  persist();
+  res.json(saleState(db().sale));
 });
 
 app.get("/api/campaigns", (_req, res) => {

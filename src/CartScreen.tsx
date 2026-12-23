@@ -136,7 +136,7 @@ export function CartScreen({
               return (
                 <motion.article
                   key={line.key}
-                  className="cart-item"
+                  className={line.gift ? "cart-item is-gift" : "cart-item"}
                   variants={cardItem}
                   exit={reduce ? undefined : favoriteExit}
                   transition={{ duration: 0.28, ease }}
@@ -147,7 +147,7 @@ export function CartScreen({
                       <span className="cart-brand">{setNo ? t(`set.${setNo}.title`) : lineTitle(line.product)}</span>
                       <span className="cart-name" title={setNo ? t(`set.${setNo}.line`) : cartTitle(line.product, line.variant)}>{setNo ? t(`set.${setNo}.line`) : cartDetail(line.product, line.variant)}</span>
                       <span className="cart-meta">
-                        {quote ? t("product.qtyTalk") : euro(line.unitPrice, money)}
+                        {line.gift ? "Подарок · 1 шт." : quote ? t("product.qtyTalk") : euro(line.unitPrice, money)}
                       </span>
                     </span>
                   </button>
@@ -184,7 +184,7 @@ export function CartScreen({
                       <motion.button
                         type="button"
                         onClick={() => onQty(line.key, line.qty + 1)}
-                        disabled={blocked || atLimit}
+                        disabled={blocked || atLimit || Boolean(line.gift)}
                         whileTap={reduce || blocked || atLimit ? undefined : { scale: 0.96 }}
                         transition={tapSpring}
                         aria-label={t("product.more")}
@@ -192,7 +192,7 @@ export function CartScreen({
                         +
                       </motion.button>
                     </div>
-                    <Amount value={quote ? t("product.qtyTalk") : euro(line.total, money)} />
+                    <Amount value={line.gift ? euro(0, money) : quote ? t("product.qtyTalk") : euro(line.total, money)} />
                   </div>
                 </motion.article>
               );
@@ -218,6 +218,13 @@ export function CartScreen({
             <span>{t("cart.total")}</span>
             <Amount value={total} />
           </div>
+          {priced.saved ? (
+            <>
+              <p className="cart-sale-save">Вы экономите {euro(priced.saved, money)}</p>
+              <div className="cart-sum"><span>Без акции</span><Amount value={euro(priced.total + priced.saved, money)} /></div>
+              <div className="cart-sum"><span>К оплате</span><Amount value={euro(priced.total, money)} /></div>
+            </>
+          ) : null}
           <p className="cart-caption">{t(priced.requiresQuote ? "cart.managerNote" : "cart.note")}</p>
           <motion.button
             type="button"

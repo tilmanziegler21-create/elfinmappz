@@ -5,6 +5,7 @@ import { useI18n } from "./i18n";
 import { mediaByBrand, mediaBySku } from "./productMedia";
 import { euro, lineKey, type Product, type Variant } from "./products";
 import { setOffers as offers } from "../shopRules.js";
+import { saleSetPrice } from "../saleRules.js";
 import { physicalCart } from "./setBundle";
 import { setShot } from "./setCopy";
 import { useTheme } from "./theme";
@@ -167,14 +168,14 @@ export function SetBuilder({
         <p className="set-lead">{t("set.pick")}</p>
         <div className="set-list">
           {offers.map((item) => (
-            <button key={item.id} type="button" className="set-row" aria-label={`${t(`set.${item.id}.title`)} · ${euro(item.price)}`} onClick={() => reset(item.id)}>
+            <button key={item.id} type="button" className="set-row" aria-label={`${t(`set.${item.id}.title`)} · ${euro(saleSetPrice(item))}`} onClick={() => reset(item.id)}>
               <span className="set-row-art"><Shot src={setShot(item.id, theme)} alt="" /></span>
               <span className="set-row-foot">
                 <span className="set-row-copy">
                   <strong>{t(`set.${item.id}.title`)}</strong>
                   <em>{t(`set.${item.id}.line`)}</em>
                 </span>
-                <span className="set-row-price">{euro(item.price)}</span>
+                <span className="set-row-price">{euro(saleSetPrice(item))}</span>
               </span>
             </button>
           ))}
@@ -192,7 +193,7 @@ export function SetBuilder({
             <strong>{t(`set.${offer.id}.title`)}</strong>
             <em>{t(`set.${offer.id}.line`)}</em>
           </span>
-          <span className="set-row-price">{euro(offer.price)}</span>
+          <span className="set-row-price">{euro(saleSetPrice(offer))}</span>
         </span>
       </button>
       {offer.pod ? (
@@ -270,7 +271,7 @@ export function SetBuilder({
       <div className="set-dock">
         <p className="set-count">{t("set.picked", { have: picked.length, need: offer.liquids })}</p>
         {status() ? <p className="set-note">{status()}</p> : null}
-        <button type="button" className="btn btn-primary" disabled={!ready} onClick={add}>{t("set.add")} · {euro(offer.price)}</button>
+        <button type="button" className="btn btn-primary" disabled={!ready} onClick={add}>{t("set.add")} · {euro(saleSetPrice(offer))}</button>
         {note ? <p className="set-note" role="status">{t(note === "added" ? "set.added" : "set.missing")}</p> : null}
       </div>
     </div>

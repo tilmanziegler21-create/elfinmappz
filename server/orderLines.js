@@ -1,7 +1,7 @@
 import { setPartKind } from "../shopRules.js";
 import { setOrderLine } from "./setOffers.js";
 
-export function orderLines(items, legacyOffer, products, free, { fixtureVariants = false } = {}) {
+export function orderLines(items, legacyOffer, products, free, { fixtureVariants = false, saleOn = false } = {}) {
   const rows = new Map(products.map((row) => [row.sku, row]));
   const claimed = new Map();
   const normalized = [];
@@ -26,7 +26,7 @@ export function orderLines(items, legacyOffer, products, free, { fixtureVariants
     const storedVariant = String(row.variant || "").trim();
     const volume = fixtureVariants ? /^([a-z]+):(\d+)$/.exec(sku)?.[2] : null;
     const variant = storedVariant || (volume ? `${volume} мл` : "");
-    return { productId: sku, quantity, price, name, brand, category: row.category, variant };
+    return { productId: sku, quantity, price, name, brand, category: row.category, variant, gift: item?.gift === true };
   }
 
   for (const item of items) {
@@ -37,7 +37,7 @@ export function orderLines(items, legacyOffer, products, free, { fixtureVariants
       const components = item.components.map(part);
       const failure = components.find((component) => component.error);
       if (failure) return failure;
-      const bundle = setOrderLine(item.offerId, components);
+      const bundle = setOrderLine(item.offerId, components, saleOn);
       if (!bundle) return { status: 400, error: "INVALID_SET" };
       normalized.push(bundle);
     } else {
@@ -51,7 +51,7 @@ export function orderLines(items, legacyOffer, products, free, { fixtureVariants
   // An old client sent a single marker and flat lines. Refuse an ambiguous
   // composition instead of turning a selected set into full-price items.
   if (legacyOffer) {
-    const bundle = setOrderLine(legacyOffer, legacyParts);
+    const bundle = setOrderLine(legacyOffer, legacyParts, saleOn);
     if (!bundle) return { status: 400, error: "INVALID_SET" };
     normalized.unshift(bundle);
   }

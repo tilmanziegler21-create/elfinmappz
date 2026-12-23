@@ -14,7 +14,7 @@ import {
   euro,
   cartEntries,
   findProduct,
-  lineUnit,
+  shownUnit,
   needsLiquidQuote,
   quantityOffer,
   lineKey,
@@ -22,6 +22,7 @@ import {
   type Variant,
 } from "./products";
 import { physicalCart } from "./setBundle";
+import { saleActive } from "../saleRules.js";
 import { tapSpring } from "./motion";
 import { readSaved, SAVED_EVENT, writeSaved } from "./saved";
 import { moneyLocale, useI18n } from "./i18n";
@@ -132,8 +133,8 @@ export function ProductScreen({
   const bucket = liquidGroup(current.category, current.brand);
   const bucketInCart = bucket ? cartEntries(cart).reduce((sum, line) => sum + (liquidGroup(line.category, line.product.brand) === bucket ? line.qty : 0), 0) : 0;
   const quote = needsLiquidQuote(current.category, bucketInCart + qty, current.brand);
-  const total = variant ? Math.round(lineUnit(current.category, variant.price, bucketInCart + qty, current.brand) * 100) * qty / 100 : 0;
-  const offer = current.preview ? null : quantityOffer(current.category, variant?.price, current.brand);
+  const total = variant ? Math.round(shownUnit(current.category, variant.price, bucketInCart + qty, current.brand) * 100) * qty / 100 : 0;
+  const offer = current.preview || saleActive() ? null : quantityOffer(current.category, variant?.price, current.brand);
   const pricedSteps = offer?.steps.filter((step) => !step.talk) ?? [];
   const activeQty = pricedSteps.reduce((mark, step) => (bucketInCart + qty >= step.qty ? step.qty : mark), pricedSteps[0]?.qty ?? 0);
   const full = offer ? offer.base * qty : total;
@@ -241,7 +242,7 @@ export function ProductScreen({
           </p>
           <button type="button" className="variant-trigger" aria-label={t(hardware ? "product.chooseVariant" : flavorChoice ? "product.chooseFlavor" : "product.chooseVolume")} onClick={() => setSheet(true)}>
             <span>{setNo ? t(`set.${setNo}.line`) : (variant?.label ?? t("product.choose"))}</span>
-            <strong>{current.preview || !variant ? "—" : euro(lineUnit(current.category, variant.price, 1, current.brand), money)}</strong>
+            <strong>{current.preview || !variant ? "—" : euro(shownUnit(current.category, variant.price, 1, current.brand), money)}</strong>
           </button>
           <h3 className="section-label">{t("product.qty")}</h3>
           <div className="qty">
@@ -262,7 +263,7 @@ export function ProductScreen({
           </div>
           <VariantBottomSheet
             open={sheet}
-            variants={current.variants.map((item) => ({ ...item, price: lineUnit(current.category, item.price, 1, current.brand) }))}
+            variants={current.variants.map((item) => ({ ...item, price: shownUnit(current.category, item.price, 1, current.brand) }))}
             selectedId={variantId}
             hideCommerce={current.preview}
             kind={hardware ? "вариант" : flavorChoice ? "вкус" : "объём"}

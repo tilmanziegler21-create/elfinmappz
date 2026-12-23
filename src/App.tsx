@@ -16,7 +16,7 @@ import { CountBump } from "./CountBump";
 import { ProductScreen } from "./ProductScreen";
 import { catalogIdentity, lineTitle } from "./catalogLine";
 import { mediaByBrand, mediaBySku } from "./productMedia";
-import { CART_KEY, clampLineQty, defaultVariant, euro, findProduct, fitsBundle, lineKey, lineUnit, quantityOffer, readLooseCart, sanitizeCart, setCampaigns, setShelfPrices, setSheetCatalog, setStockCounts, type Availability, type Product, type Variant } from "./products";
+import { CART_KEY, clampLineQty, defaultVariant, euro, findProduct, fitsBundle, lineKey, pendingSaleGifts, shownUnit, quantityOffer, readLooseCart, sanitizeCart, setCampaigns, setShelfPrices, setSheetCatalog, setStockCounts, type Availability, type Product, type Variant } from "./products";
 import { bundleKey, clearLegacyBundle, physicalCart, readBundleKey } from "./setBundle";
 import { sectionItem, sectionList, tapSpring } from "./motion";
 import { prewarmImages } from "./ImagePreloader";
@@ -24,10 +24,13 @@ import { languageName, languages, useI18n, type Lang } from "./i18n";
 import { setNumberOf, setShot } from "./setCopy";
 import { ClubMenu, type ClubData, type ClubView } from "./ClubMenu";
 import { HomeSlider } from "./HomeSlider";
+import { SaleBanner, SaleScreen } from "./SaleScreen";
+import { setSaleActive } from "../saleRules.js";
+import { trimSaleGifts } from "./products";
 import { useTheme } from "./theme";
 import { flavorText } from "./lineLabel";
 
-type Screen = "home" | "catalog" | "cart" | "orders" | "profile" | "checkout" | "courier" | "admin";
+type Screen = "home" | "catalog" | "cart" | "orders" | "profile" | "checkout" | "courier" | "admin" | "sale";
 
 function readProductHash() {
   if (typeof window === "undefined") return null;
@@ -162,6 +165,7 @@ const copy: Record<Screen, { kicker: string; title: string; lede?: string }> = {
   profile: { kicker: "ELFIN Market", title: "Профиль" },
   courier: { kicker: "ELFIN Market", title: "Курьер" },
   admin: { kicker: "ELFIN Market", title: "Админ" },
+  sale: { kicker: "ELFIN Market", title: "Распродажа" },
 };
 
 export function App() {
@@ -177,6 +181,8 @@ export function App() {
   const [cart, setCart] = useState<Record<string, number>>(readLooseCart);
   const [cartHint, setCartHint] = useState(false);
   const [promoBrands, setPromoBrands] = useState<string[]>([]);
+  const [sale, setSale] = useState<{ active: boolean; endsAt: string }>({ active: false, endsAt: "" });
+  const [giftFocus, setGiftFocus] = useState(false);
   const [cartAdjusted, setCartAdjusted] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   setStockCounts(session?.user.status === "admin" || session?.user.status === "courier");
@@ -371,6 +377,25 @@ export function App() {
   }, [session]);
 
   useEffect(() => {
+    if (!configReady) return;
+    let alive = true;
+    const loadSale = () => {
+      api<{ active?: boolean; endsAt?: string }>("/api/sale").then((data) => {
+        if (!alive) return;
+        setSaleActive(Boolean(data.active));
+        setSale({ active: Boolean(data.active), endsAt: String(data.endsAt || "") });
+        setCart((current) => trimSaleGifts(current));
+      }).catch(() => undefined);
+    };
+    loadSale();
+    const timer = window.setInterval(loadSale, 20000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [configReady]);
+
+  useEffect(() => {
     if (!configReady || catalogMode === "error") return;
     let alive = true;
     if (catalogMode === "loading") {
@@ -551,7 +576,7 @@ export function App() {
     if (room < qty) return "limit";
     const next = { ...cartRef.current, [key]: have + qty };
     cartRef.current = next;
-    setCart(next);
+    setCart(trimSaleGifts(next));
     if (!localStorage.getItem("elfin-cart-hint")) {
       localStorage.setItem("elfin-cart-hint", "1");
       setCartHint(true);
@@ -570,8 +595,14 @@ export function App() {
 
   function changeQty(key: string, qty: number) {
     setCart((current) => {
+      if (qty < 1) {
+        const next = { ...current };
+        delete next[key];
+        return trimSaleGifts(next);
+      }
       const next = clampLineQty(key, qty, current);
-      return !next || !current[key] || current[key] === next ? current : { ...current, [key]: next };
+      if (!next || current[key] === next) return current;
+      return trimSaleGifts({ ...current, [key]: next });
     });
   }
 
@@ -615,7 +646,7 @@ export function App() {
   }
 
   return (
-    <div className="stage" data-compact={compact ? "true" : "false"} data-nav={age === "ok" ? "true" : "false"} data-product={productId ? "true" : "false"} data-checkout={checkoutOpen ? "true" : "false"} data-catalog={view === "catalog" ? "true" : "false"} data-home={view === "home" ? "true" : "false"}>
+      <div className="stage" data-compact={compact ? "true" : "false"} data-nav={age === "ok" ? "true" : "false"} data-product={productId ? "true" : "false"} data-checkout={checkoutOpen ? "true" : "false"} data-catalog={view === "catalog" ? "true" : "false"} data-home={view === "home" ? "true" : "false"} data-sale={view === "sale" ? "true" : "false"}>
       <Atmosphere />
       <header className="toprow">
         <ElfMedallion />
@@ -666,6 +697,8 @@ export function App() {
                   promos={catalogMode === "live" ? liveProducts.filter((item) => promoBrands.some((brand) => brand.toLowerCase() === String(item.brand || "").toLowerCase())).slice(0, 4) : []}
                   live={catalogMode === "live"}
                   onClub={(view) => showScreen("profile", view)}
+                  sale={sale}
+                  onSale={() => { setGiftFocus(false); showScreen("sale"); }}
                 />
               </section>
             ) : null}
@@ -746,6 +779,20 @@ export function App() {
                 <CourierScreen token={session.token} city={session.city} />
               </section>
             ) : null}
+            {heldRef.current.includes("sale") ? (
+              <section className={view === "sale" ? "panel panel-home is-current" : "panel panel-home"} hidden={view !== "sale"}>
+                <SaleScreen
+                  products={liveProducts}
+                  cart={cart}
+                  endsAt={sale.endsAt}
+                  onBack={() => showScreen("home")}
+                  onQty={changeQty}
+                  onAddBundle={addBundle}
+                  onCart={() => showScreen("cart")}
+                  openGift={giftFocus}
+                />
+              </section>
+            ) : null}
             {heldRef.current.includes("admin") && session?.user.status === "admin" ? (
               <section className={view === "admin" ? "panel panel-cart is-current" : "panel panel-cart"} hidden={view !== "admin"}>
                 <AdminScreen token={session.token} city={session.city} />
@@ -760,6 +807,11 @@ export function App() {
 
       {age === "ok" ? (
         <>
+          {sale.active && pendingSaleGifts(cart) > 0 && screen !== "sale" ? (
+            <button type="button" className="cart-hint" onClick={() => { setGiftFocus(true); showScreen("sale"); }}>
+              Подарок доступен. Выберите бесплатный товар.
+            </button>
+          ) : null}
           {cartHint ? (
             <button type="button" className="cart-hint" onClick={() => setCartHint(false)}>
               Товар в корзине. Нажмите «Корзина» внизу, чтобы оформить заказ.
@@ -871,6 +923,8 @@ function Home({
   promos,
   live,
   onClub,
+  sale,
+  onSale,
 }: {
   onCatalog: (section: CatalogSection) => void;
   onProduct: (id: string, qty?: number) => void;
@@ -879,6 +933,8 @@ function Home({
   promos: Product[];
   live: boolean;
   onClub: (view: ClubView) => void;
+  sale: { active: boolean; endsAt: string };
+  onSale: () => void;
 }) {
   const reduce = useReducedMotion();
   const { t, lang, setLang } = useI18n();
@@ -905,7 +961,7 @@ function Home({
   const hits = liquids.flatMap((item) => {
     const variant = defaultVariant(item);
     if (!variant) return [];
-    const offer = quantityOffer(item.category, variant.price, item.brand);
+    const offer = sale.active ? null : quantityOffer(item.category, variant.price, item.brand);
     if (!offer) return [];
     return offer.steps
       .filter((step) => !step.talk && step.qty >= 2 && step.save > 0 && variant.stock >= step.qty)
@@ -966,6 +1022,7 @@ function Home({
       {focus === "home" ? (
         <>
           <h2 className="home-keep">{t("home.together")}</h2>
+          {sale.active ? <SaleBanner endsAt={sale.endsAt} onOpen={onSale} /> : null}
           <HomeSlider
             slides={[
               { src: "/assets/home/slides/restock.jpg", section: "Жидкости", label: t("home.bannerRestock") },
@@ -1039,7 +1096,7 @@ function Home({
               <HomeArt item={item} theme={theme} />
               <span className="product-name">{lineTitle(item)}</span>
               <span className="product-flavor">{productSummary(item, t)}</span>
-              <span className="product-price"><strong>{live ? euro(lineUnit(item.category, item.price, 1, item.brand)) : "—"}</strong></span>
+              <span className="product-price"><strong>{live ? euro(shownUnit(item.category, item.price, 1, item.brand)) : "—"}</strong></span>
             </button>
           ))}
         </div>
@@ -1053,7 +1110,7 @@ function Home({
                   <HomeArt item={item} theme={theme} />
                   <span className="product-name">{lineTitle(item)}</span>
                   <span className="product-flavor">{productSummary(item, t)}</span>
-                  <span className="product-price"><strong>{live ? euro(lineUnit(item.category, item.price, 1, item.brand)) : "—"}</strong></span>
+                  <span className="product-price"><strong>{live ? euro(shownUnit(item.category, item.price, 1, item.brand)) : "—"}</strong></span>
                 </button>
               ))}
             </div>

@@ -99,7 +99,7 @@ export function CheckoutScreen({
   const payable = Math.max(0, Math.round((priced.total - pointsOff) * 100) / 100);
   const lines = priced.lines;
   const positions = lines.length + priced.bundles.length;
-  const toItem = (line: { variant: { id: string }; qty: number }) => ({ productId: line.variant.id, quantity: line.qty });
+  const toItem = (line: { variant: { id: string }; qty: number; gift?: boolean }) => ({ productId: line.variant.id, quantity: line.qty, gift: Boolean(line.gift) });
   const items = [...lines.map(toItem), ...priced.bundles.map((bundle) => ({
     offerId: bundle.offerId,
     quantity: 1,

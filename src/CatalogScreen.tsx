@@ -5,7 +5,7 @@ import { preloadImages } from "./ImagePreloader";
 import { productTap } from "./productMotion";
 import { lineTitle } from "./catalogLine";
 import { brandGroup, isPodCategory, shopSection } from "./categoryRules";
-import { euro, lineUnit, stockLine, unitsFor, type Product } from "./products";
+import { euro, shownUnit, stockLine, unitsFor, type Product } from "./products";
 import { cardItem, cardList, tapSpring } from "./motion";
 import { readSaved, SAVED_EVENT, writeSaved } from "./saved";
 import { useI18n } from "./i18n";
@@ -346,7 +346,7 @@ function ProductGrid({
             <h3 className="product-name">{setNumberOf(item) ? t(`set.${setNumberOf(item)}.title`) : lineTitle(item)}</h3>
             <p className="product-flavor">{setNumberOf(item) ? t(`set.${setNumberOf(item)}.line`) : productSummary(item, t)}</p>
             <p className="product-price">
-              <strong>{euro(lineUnit(item.category, item.price, 1, item.brand))}</strong>
+              <strong>{euro(shownUnit(item.category, item.price, 1, item.brand))}</strong>
               {item.oldPrice ? <s>{euro(item.oldPrice)}</s> : null}
             </p>
             <p className={`stock stock-${item.availability}`}>{stockLine(t, item.availability, item.variants.reduce((sum, variant) => sum + variant.stock, 0))}</p>

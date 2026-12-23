@@ -12,12 +12,17 @@ export function AdminScreen({ token, city }: { token: string; city: string }) {
   const [orders, setOrders] = useState<ApiOrder[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [saleOn, setSaleOn] = useState(false);
 
   function load() {
     return api<{ orders: ApiOrder[] }>(`/api/admin/orders?city=${encodeURIComponent(city)}`, { token })
       .then((data) => setOrders(data.orders))
       .catch((reason: Error) => setError(reason.message));
   }
+
+  useEffect(() => {
+    api<{ enabled?: boolean }>("/api/sale").then((data) => setSaleOn(Boolean(data.enabled))).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -49,6 +54,21 @@ export function AdminScreen({ token, city }: { token: string; city: string }) {
 
   return (
     <div className="order-list">
+      <form className="order-card" onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        void api("/api/admin/sale", {
+          method: "POST",
+          token,
+          body: { enabled: saleOn, startsAt: data.get("startsAt"), endsAt: data.get("endsAt") },
+        }).catch((reason: Error) => setError(reason.message));
+      }}>
+        <h2>Распродажа</h2>
+        <label><input type="checkbox" checked={saleOn} onChange={(event) => setSaleOn(event.target.checked)} /> Режим распродажи</label>
+        <input name="startsAt" type="datetime-local" />
+        <input name="endsAt" type="datetime-local" />
+        <button type="submit" className="btn btn-primary">Сохранить распродажу</button>
+      </form>
       <form className="order-card" onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);

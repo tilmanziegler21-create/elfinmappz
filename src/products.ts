@@ -1,4 +1,5 @@
 import { liquidGroup, matchingSet, shelfPrices, tierUnitAt, unitCents } from "../shopRules.js";
+import { chaserTrioDiscount, isChaserPuffy, saleActive, saleGiftGroup, saleUnitPrice } from "../saleRules.js";
 import { migrateLegacyBundle, physicalCart, readBundleKey } from "./setBundle";
 
 export type Availability = "in" | "low" | "out";
@@ -72,6 +73,11 @@ export function lineUnit(category: string, rowPrice: number, quantity: number, b
   return unitCents(rowPrice, tierUnit(category, quantity, brand)) / 100;
 }
 
+export function shownUnit(category: string, rowPrice: number, quantity: number, brand?: string) {
+  if (saleActive()) return saleUnitPrice({ category, brand, price: rowPrice });
+  return lineUnit(category, rowPrice, quantity, brand);
+}
+
 export function needsLiquidQuote(_category?: string, _qty?: number, _brand?: string) {
   return false;
 }
@@ -123,20 +129,26 @@ export function unitsFor(cart: Record<string, number>, productId: string) {
 
 export const CART_KEY = "elfin-cart";
 
+export function giftKey(productId: string, variantId: string) {
+  return `gift:${productId}:${variantId}`;
+}
+
 export function resolveCartKey(key: string) {
-  const parts = key.split(":");
+  const gift = key.startsWith("gift:");
+  const parts = (gift ? key.slice(5) : key).split(":");
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   const product = findProduct(parts[0]);
   const variant = product?.variants.find((item) => item.id === parts[1]) ?? null;
   if (!product || !variant) return null;
-  return { product, variant };
+  return { product, variant, gift };
 }
 
 export function clampLineQty(key: string, qty: number, cart: Record<string, number> = {}) {
   const line = resolveCartKey(key);
   if (!line || line.variant.availability === "out" || line.variant.stock <= 0) return null;
   if (!Number.isFinite(qty) || qty < 1) return null;
-  const room = line.variant.stock - ((physicalCart(cart)[key] ?? 0) - (cart[key] ?? 0));
+  const stockKey = key.startsWith("gift:") ? key.slice(5) : key;
+  const room = line.variant.stock - ((physicalCart(cart)[stockKey] ?? 0) - (cart[key] ?? 0));
   return room > 0 ? Math.min(room, Math.floor(qty)) : null;
 }
 
@@ -144,7 +156,7 @@ export function cartEntries(cart: Record<string, number>) {
   return Object.entries(cart).flatMap(([key, qty]) => {
     const line = resolveCartKey(key);
     if (!line || qty < 1) return [];
-    return [{ key, qty, ...line, sku: line.product.id, category: line.product.category, total: line.variant.price * qty }];
+    return [{ key, qty, ...line, sku: line.product.id, category: line.product.category, gift: Boolean(line.gift), total: line.variant.price * qty }];
   });
 }
 
@@ -187,16 +199,22 @@ function campaignOff(line: { product: Product; qty: number; unitPrice: number })
 
 export function priceCart(cart: Record<string, number>) {
   const entries = cartEntries(cart);
+  const sale = saleActive();
   const counts = { liquids: 0, liquids1: 0 };
   for (const line of entries) {
+    if (line.gift) continue;
     const bucket = liquidGroup(line.category, line.product.brand);
     if (bucket) counts[bucket] += line.qty;
   }
   let cents = 0;
+  let chaserQty = 0;
   const lines = entries.map((line) => {
     const bucket = liquidGroup(line.category, line.product.brand);
-    const unitPrice = lineUnit(line.category, line.variant.price, bucket ? counts[bucket] : 0, line.product.brand);
-    const off = campaignOff({ product: line.product, qty: line.qty, unitPrice });
+    const unitPrice = line.gift ? 0 : sale
+      ? saleUnitPrice({ category: line.category, brand: line.product.brand, price: line.variant.price })
+      : lineUnit(line.category, line.variant.price, bucket ? counts[bucket] : 0, line.product.brand);
+    const off = sale || line.gift ? 0 : campaignOff({ product: line.product, qty: line.qty, unitPrice });
+    if (sale && !line.gift && isChaserPuffy(line.product.brand)) chaserQty += line.qty;
     cents += Math.round(unitPrice * 100) * line.qty - Math.round(off * 100);
     return { ...line, bucket, unitPrice, total: (Math.round(unitPrice * 100) * line.qty - Math.round(off * 100)) / 100 };
   });
@@ -205,8 +223,54 @@ export function priceCart(cart: Record<string, number>) {
     return bundle ? [bundle] : [];
   });
   for (const bundle of bundles) cents += unitCents(bundle.price);
-  const requiresQuote = counts.liquids >= 5;
-  return { lines, bundles, total: cents / 100, requiresQuote };
+  if (sale) {
+    let left = Math.round(chaserTrioDiscount(chaserQty) * 100);
+    cents -= left;
+    for (const line of lines) {
+      if (!left || line.gift || !isChaserPuffy(line.product.brand)) continue;
+      const cut = Math.min(left, Math.round(line.total * 100));
+      line.total = (Math.round(line.total * 100) - cut) / 100;
+      left -= cut;
+    }
+  }
+  const paidFull = lines.reduce((sum, line) => sum + (line.gift ? line.variant.price * line.qty : 0), 0);
+  const requiresQuote = !sale && counts.liquids >= 5;
+  return { lines, bundles, total: cents / 100, requiresQuote, saved: sale ? paidFull : 0 };
+}
+
+export function trimSaleGifts(cart: Record<string, number>) {
+  if (!saleActive()) {
+    return Object.fromEntries(Object.entries(cart).filter(([key]) => !key.startsWith("gift:")));
+  }
+  const next = { ...cart };
+  for (const group of ["liquids", "disposables"] as const) {
+    const paid = cartEntries(next).filter((line) => !line.gift && saleGiftGroup({ category: line.category, brand: line.product.brand }) === group);
+    const paidQty = paid.reduce((sum, line) => sum + line.qty, 0);
+    const cheapest = paid.reduce((min, line) => Math.min(min, saleUnitPrice({ category: line.category, brand: line.product.brand, price: line.variant.price })), Infinity);
+    let room = Math.floor(paidQty / 2);
+    for (const line of cartEntries(next).filter((item) => item.gift && saleGiftGroup({ category: item.category, brand: item.product.brand }) === group)) {
+      if (line.variant.price > cheapest || room <= 0) {
+        delete next[line.key];
+        continue;
+      }
+      const keep = Math.min(line.qty, room);
+      if (keep < line.qty) next[line.key] = keep;
+      room -= keep;
+    }
+  }
+  for (const line of cartEntries(next).filter((item) => item.gift && !saleGiftGroup({ category: item.category, brand: item.product.brand }))) delete next[line.key];
+  return next;
+}
+
+export function pendingSaleGifts(cart: Record<string, number>) {
+  if (!saleActive()) return 0;
+  let pending = 0;
+  for (const group of ["liquids", "disposables"] as const) {
+    const paid = cartEntries(cart).filter((line) => !line.gift && saleGiftGroup({ category: line.category, brand: line.product.brand }) === group).reduce((sum, line) => sum + line.qty, 0);
+    const gifts = cartEntries(cart).filter((line) => line.gift && saleGiftGroup({ category: line.category, brand: line.product.brand }) === group).reduce((sum, line) => sum + line.qty, 0);
+    pending += Math.max(0, Math.floor(paid / 2) - gifts);
+  }
+  return pending;
 }
 
 export function cartMoney(cart: Record<string, number>) {
@@ -240,7 +304,7 @@ export function readLooseCart(): Record<string, number> {
     const cart: Record<string, number> = {};
     for (const [key, rawQty] of Object.entries(value)) {
       const qty = typeof rawQty === "number" && Number.isFinite(rawQty) ? Math.floor(rawQty) : 0;
-      const parts = key.split(":");
+      const parts = (key.startsWith("gift:") ? key.slice(5) : key).split(":");
       if (key.startsWith("bundle:")) {
         if (qty === 1 && readBundleKey(key)) cart[key] = 1;
         continue;

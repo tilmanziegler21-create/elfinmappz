@@ -1,5 +1,6 @@
 import { liquidGroup, tierUnitAt, unitCents } from "../shopRules.js";
 import { campaignDiscount } from "./campaigns.js";
+import { chaserTrioDiscount, isChaserPuffy, saleUnitPrice } from "../saleRules.js";
 export { shelfPrices } from "../shopRules.js";
 
 function splitRules(liquidPrices) {
@@ -57,6 +58,22 @@ export function calculateOrderPricing(items, liquidPrices) {
   };
 }
 
+function priceSaleOrder(items, promoCode) {
+  if (String(promoCode || "").trim()) return { ok: false, error: "Промокоды на время распродажи отключены" };
+  let subtotal = 0;
+  let chaserQty = 0;
+  for (const item of items) {
+    const qty = Number(item.quantity) || 0;
+    const unit = saleUnitPrice(item);
+    subtotal += unit * qty;
+    if (!item.gift && isChaserPuffy(item.brand)) chaserQty += qty;
+  }
+  const discount = chaserTrioDiscount(chaserQty);
+  const total = Math.round((subtotal - discount) * 100) / 100;
+  if (!(total > 0)) return { ok: false, error: "INVALID_ORDER" };
+  return { ok: true, subtotal: Math.round(subtotal * 100) / 100, discount, total, promo: "", usedDeferred: 0 };
+}
+
 export function evaluatePromo(promo, amount, promos) {
   const code = String(promo || "").trim();
   if (!code) return { valid: true, discount: 0, code: "" };
@@ -81,7 +98,8 @@ export function evaluatePromo(promo, amount, promos) {
   return { valid: true, discount, code };
 }
 
-export function priceOrder(items, liquidPrices, promoCode, user, promos, campaigns = []) {
+export function priceOrder(items, liquidPrices, promoCode, user, promos, campaigns = [], saleOn = false) {
+  if (saleOn) return priceSaleOrder(items, promoCode);
   const base = calculateOrderPricing(items, liquidPrices);
   if (!Number.isFinite(base.subtotal) || base.subtotal <= 0) return { ok: false, error: "INVALID_ORDER" };
   if (base.ambiguous) return { ok: false, error: "PRICE_RULES_AMBIGUOUS" };

@@ -1,4 +1,5 @@
 import { setOffers } from "../shopRules.js";
+import { saleSetPrice } from "../saleRules.js";
 
 const PREFIX = "bundle:";
 const LEGACY_KEY = "elfin-set-bundle";
@@ -15,7 +16,7 @@ export function readBundleKey(key: string) {
     if (!offer || !raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const entries = Object.entries(raw);
     if (entries.length < 1 || entries.length > 10 || entries.some(([part, qty]) => !part.includes(":") || part.startsWith(PREFIX) || !Number.isSafeInteger(qty) || qty < 1 || qty > 10)) return null;
-    return { key, offerId, price: offer.price, lines: Object.fromEntries(entries) };
+    return { key, offerId, price: saleSetPrice(offer), lines: Object.fromEntries(entries) };
   } catch {
     return null;
   }
@@ -30,7 +31,8 @@ export function physicalCart(cart: Record<string, number>) {
         for (const [part, count] of Object.entries(bundle.lines)) quantities[part] = (quantities[part] ?? 0) + count;
       }
     } else {
-      quantities[key] = (quantities[key] ?? 0) + qty;
+      const stockKey = key.startsWith("gift:") ? key.slice(5) : key;
+      quantities[stockKey] = (quantities[stockKey] ?? 0) + qty;
     }
   }
   return quantities;
